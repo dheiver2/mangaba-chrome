@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Mangaba AI",
-  "version": "2.18.0",
+  "version": "2.18.1",
   "description": "AI assistant in your browser: reads, fills in and clicks on the page you are viewing, on request.",
   "icons": {
     "16": "icons/icon16.png",
