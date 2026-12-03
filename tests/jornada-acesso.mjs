@@ -17,7 +17,7 @@ const SIMULADOR = `(() => {
     const corpo = opts.body ? JSON.parse(opts.body) : {};
     const auth = (opts.headers && (opts.headers.Authorization || opts.headers.authorization)) || "";
     const s = est();
-    if (u.host === "mangaba-chrome-backend.vercel.app") {
+    if (u.host === "conta.mangaba.ia.br") {
       if (u.pathname === "/auth/signup") {
         if (s.usuarios[corpo.email]) return json(409, { error: "já existe uma conta com este e-mail" });
         s.usuarios[corpo.email] = { id: "id-" + corpo.email, senha: corpo.password, name: corpo.name };
@@ -44,6 +44,8 @@ const SIMULADOR = `(() => {
         return new Response(sse, { status: 200, headers: { "Content-Type": "text/event-stream" } });
       }
     }
+    // Nada que não foi simulado sai para a internet: evita criar conta ou usar chave real.
+    if (/mangaba\.ia\.br$|vercel\.app$/.test(u.host)) return json(599, { error: "requisição não simulada bloqueada: " + u.host + u.pathname });
     return real(url, opts);
   };
 })();`;
@@ -83,7 +85,7 @@ try {
       await clicar("abaCriar");
       await preencher({ entNome: "Ana", entEmail: "ana@exemplo.com", entSenha: "curta" });
       await enviarForm("formEntrada");
-      assert.match(await texto("entErro"), /8 caracteres/);
+      assert.match(await texto("entErro"), /8 characters/);
       assert.equal(await tela(), "entrada");
     }],
     ["Cadastro leva à tela da chave", async () => {
@@ -95,13 +97,13 @@ try {
       await preencher({ chaveInput: "mr-errada" });
       await enviarForm("formChave");
       assert.equal(await tela(), "chave");
-      assert.match(await texto("chaveErro"), /inválida ou revogada/);
+      assert.match(await texto("chaveErro"), /Invalid or revoked key/);
     }],
     ["Chave válida libera o chat e fica só em storage.local, por usuário", async () => {
       await preencher({ chaveInput: "mr-valida" });
       await enviarForm("formChave");
       assert.equal(await tela(), "chat");
-      assert.equal(await texto("usuarioTopo"), "ana@exemplo.com");
+      assert.match(await texto("contaStatus"), /Signed in as/);
       const local = await p.avaliar(`chrome.storage.local.get("mangaba_chave_id-ana@exemplo.com").then((r) => r["mangaba_chave_id-ana@exemplo.com"])`);
       assert.equal(local, "mr-valida");
       assert.equal(await p.avaliar(`chrome.storage.sync.get("key").then((r) => r.key ?? null)`), null);
@@ -113,6 +115,11 @@ try {
     ["Tarefa roda com sessão e chave", async () => {
       await p.avaliar(`(input.value = "resuma esta página", send(), true)`);
       await espera(1500);
+      // Na primeira tarefa o painel mostra o aviso e pede para enviar de novo (ver aviso-primeira.mjs).
+      if (/Before your first task/.test(await p.avaliar(`[...document.querySelectorAll(".msg.assistant")].pop().innerText`))) {
+        await p.avaliar(`(input.value = "resuma esta página", send(), true)`);
+        await espera(1500);
+      }
       assert.match(await p.avaliar(`[...document.querySelectorAll(".msg.assistant")].pop().innerText`), /feito/);
     }],
     ["Chave recusada pelo Router no meio da tarefa volta à tela da chave", async () => {
@@ -120,7 +127,7 @@ try {
       await p.avaliar(`(input.value = "resuma de novo", send(), true)`);
       await espera(1500);
       assert.equal(await tela(), "chave");
-      assert.match(await texto("chaveErro"), /recusou/);
+      assert.match(await texto("chaveErro"), /rejected your key/);
       await sim({ recusar: false });
       await preencher({ chaveInput: "mr-valida" });
       await enviarForm("formChave");
@@ -145,8 +152,21 @@ try {
       await sim({ expirada: true });
       await recarregar();
       assert.equal(await tela(), "entrada");
-      assert.match(await texto("entErro"), /expirou/);
+      assert.match(await texto("entErro"), /expired/);
       await sim({ expirada: false });
+    }],
+    ["Conversas: nova conversa começa vazia e a anterior volta ao abrir", async () => {
+      await p.avaliar(`(document.getElementById("btnNovaConversa").click(), true)`);
+      await espera(500);
+      const vazia = await p.avaliar(`document.getElementById("chat").innerText`);
+      assert.doesNotMatch(vazia, /resuma esta página/);
+      await p.avaliar(`(document.getElementById("btnConversas").click(), true)`);
+      await espera(300);
+      const itens = await p.avaliar(`document.querySelectorAll("#listaConversas li").length`);
+      assert.ok(itens >= 2, "lista com a conversa nova e a anterior: " + itens);
+      await p.avaliar(`(document.querySelectorAll("#listaConversas li")[1].click(), true)`);
+      await espera(500);
+      assert.match(await p.avaliar(`document.getElementById("chat").innerText`), /resuma esta página/);
     }],
     ["Chave da 2.16.0 (storage.sync) migra no login e sai do sync", async () => {
       await p.avaliar(`chrome.storage.sync.set({ key: "mr-valida" }).then(() => true)`);

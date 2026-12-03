@@ -59,6 +59,6 @@ Ao usar esta extensão, você concorda com estes termos.
 
 ---
 
-**Versão:** 2.18.1  
+**Versão:** 2.18.2  
 **Data:** 6 de novembro de 2026  
 **Autor:** Dheiver Santos

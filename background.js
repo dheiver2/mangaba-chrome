@@ -43,6 +43,33 @@ const invalidateSnapshot = async (tabId, url) => {
 // pediu — com várias janelas do Chrome abertas, isso lia a aba errada silenciosamente.
 // permitirInterna: ações que só trocam o endereço (navegar, voltar…) funcionam também a
 // partir de uma aba nova ou about:blank, onde não dá para ler nem mexer na página.
+// ---- Verificação de efeito: a ação mudou algo na página? ----
+// Foto leve da página (URL, tamanho do texto, nº de elementos, diálogo aberto). Serve para
+// dizer ao agente se o clique teve efeito, em vez de seguir como se tivesse dado certo.
+function fotoFn() {
+  return {
+    url: location.href,
+    txt: document.body ? document.body.innerText.length : 0,
+    els: document.getElementsByTagName("*").length,
+    modal: !!document.querySelector('[role="dialog"]:not([hidden]),dialog[open]'),
+  };
+}
+const fotoMudou = (a, b) => !a || !b || a.url !== b.url || a.txt !== b.txt || a.els !== b.els || a.modal !== b.modal;
+
+// Espera a página parar de mudar (duas fotos iguais seguidas) ou estourar o limite.
+async function esperarEstavel(tabId, limiteMs = 4000) {
+  const inicio = Date.now();
+  let anterior = null, iguais = 0;
+  while (Date.now() - inicio < limiteMs) {
+    await sleep(300);
+    const f = await exec(tabId, fotoFn).catch(() => null);
+    if (!f) continue;
+    if (anterior && !fotoMudou(anterior, f)) { if (++iguais >= 2) return f; } else iguais = 0;
+    anterior = f;
+  }
+  return anterior;
+}
+
 async function getTab(windowId, permitirInterna = false) {
   const query = windowId ? { active: true, windowId } : { active: true, currentWindow: true };
   const [tab] = await chrome.tabs.query(query);
@@ -262,6 +289,46 @@ const alvoFn = (i) => {
     w = w.parent;
   }
   return { ok: true, x, y, coberto, desabilitado: !!el.disabled || el.getAttribute("aria-disabled") === "true" };
+};
+
+// Localiza por papel e nome visível (ex.: papel "button", nome "Pausar"), sem depender do índice.
+// Exato antes de parcial; avisa se há mais de um candidato com o mesmo nome exato.
+const alvoNomeFn = (papel, nome) => {
+  const alvo = String(nome || "").toLowerCase().trim();
+  if (!alvo) return { ok: false, erro: "informe o nome visível do elemento" };
+  const papelPedido = String(papel || "").toLowerCase().trim();
+  const papelDe = (el) => {
+    const r = el.getAttribute("role");
+    if (r) return r.toLowerCase();
+    const t = el.tagName.toLowerCase();
+    if (t === "a") return "link";
+    if (t === "button") return "button";
+    if (t === "select") return "combobox";
+    if (t === "textarea") return "textbox";
+    if (t === "input") {
+      const ty = (el.type || "text").toLowerCase();
+      if (ty === "button" || ty === "submit" || ty === "reset") return "button";
+      if (ty === "checkbox") return "checkbox";
+      if (ty === "radio") return "radio";
+      return "textbox";
+    }
+    return "";
+  };
+  const nomeDe = (el) => String(el.getAttribute("aria-label") || (el.labels && el.labels[0] && el.labels[0].innerText) || el.value || el.innerText || el.title || "").toLowerCase().trim();
+  const cand = [...document.querySelectorAll('a[href],button,input,select,textarea,summary,[role],[contenteditable="true"],[onclick]')]
+    .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; })
+    .filter((el) => !papelPedido || papelDe(el) === papelPedido);
+  const exatos = cand.filter((e) => nomeDe(e) === alvo);
+  const el = exatos[0] || cand.find((e) => nomeDe(e).includes(alvo));
+  if (!el) return { ok: false, erro: "nenhum " + (papelPedido || "elemento") + " com o nome \"" + nome + "\" está visível na página" };
+  el.scrollIntoView({ block: "center", inline: "center" });
+  window.__mgbAlvo = el;
+  const r = el.getBoundingClientRect();
+  const x = (Math.max(r.left, 0) + Math.min(r.right, window.innerWidth)) / 2;
+  const y = (Math.max(r.top, 0) + Math.min(r.bottom, window.innerHeight)) / 2;
+  const topo = document.elementFromPoint(x, y);
+  const coberto = topo && topo !== el && !el.contains(topo) && !topo.contains(el) ? topo.tagName.toLowerCase() : null;
+  return { ok: true, x, y, coberto, nome: nomeDe(el), ambiguo: exatos.length > 1, desabilitado: !!el.disabled || el.getAttribute("aria-disabled") === "true" };
 };
 
 // Foca o campo [i] e seleciona o conteúdo, para o texto digitado substituir o que havia.
@@ -630,19 +697,30 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         else if (tool === "selecionar") out = await exec(tab.id, selecionarFn, [args.i, String(args.opcao ?? "")]);
         else if (tool === "marcar") out = await exec(tab.id, marcarFn, [args.i, args.valor]);
         else if (tool === "curtir") { out = await exec(tab.id, clickFn, [args.i]); await sleep(600); }
-        else if (tool === "clicar") {
-          const alvo = await exec(tab.id, alvoFn, [args.i]);
-          if (!alvo.ok) throw new Error(alvo.erro);
+        else if (tool === "clicar" || tool === "clicar_nome") {
+          // pelo nome visível (papel + nome), se informado; senão pelo índice [N]
+          let alvo = args.nome ? await exec(tab.id, alvoNomeFn, [String(args.papel || ""), String(args.nome)]).catch(() => null) : null;
+          if (!alvo?.ok && args.i !== undefined && args.i !== null) alvo = await exec(tab.id, alvoFn, [args.i]).catch(() => null);
+          if (!alvo?.ok) throw new Error(alvo?.erro || "informe o índice [N] ou o nome visível do elemento");
           await mostrarSeta(tab.id, alvo.x, alvo.y, "clicando", msg.agente);
           const antes = (await chrome.tabs.get(tab.id)).url;
+          const foto0 = await exec(tab.id, fotoFn).catch(() => null);
           let real = true;
-          try { await cliqueReal(tab.id, alvo.x, alvo.y); } catch { real = false; await exec(tab.id, clickFn, [args.i]); }
-          await sleep(800); await waitLoad(tab.id, 6000);
+          try { await cliqueReal(tab.id, alvo.x, alvo.y); }
+          catch {
+            real = false;
+            if (args.i !== undefined && args.i !== null) await exec(tab.id, clickFn, [args.i]);
+            else await exec(tab.id, () => { if (window.__mgbAlvo) window.__mgbAlvo.click(); return true; });
+          }
+          await waitLoad(tab.id, 6000);
+          const fim = await esperarEstavel(tab.id, 4000);
           const depois = (await chrome.tabs.get(tab.id)).url;
-          out = "cliquei em [" + args.i + "]" + (real ? "" : " (modo simulado)")
+          out = "cliquei em " + (args.i !== undefined && args.i !== null ? "[" + args.i + "]" : "\"" + (alvo.nome || args.nome) + "\"") + (real ? "" : " (modo simulado)")
             + (alvo.desabilitado ? " — atenção: o elemento estava desabilitado" : "")
             + (alvo.coberto ? " — atenção: havia outro elemento por cima (" + alvo.coberto + "); confira o resultado" : "")
-            + (depois !== antes ? " — a página mudou para " + depois : "");
+            + (alvo.ambiguo ? " — atenção: há mais de um elemento com o nome \"" + args.nome + "\"; confira qual foi clicado" : "")
+            + (depois !== antes ? " — a página mudou para " + depois : "")
+            + (fotoMudou(foto0, fim) ? "" : " — nada visível mudou na página; confira o alvo ou tente outro elemento");
         } else if (tool === "digitar") {
           const texto = String(args.texto ?? "");
           const alvo = await exec(tab.id, alvoFn, [args.i]).catch(() => null);
@@ -741,8 +819,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         else if (tool === "hover") { out = await exec(tab.id, hoverFn, [args.i]); await sleep(400); }
         else if (tool === "limpar") out = await exec(tab.id, clearFn, [args.i]);
         else if (tool === "clicar_texto") {
+          const foto0 = await exec(tab.id, fotoFn).catch(() => null);
           out = await exec(tab.id, clickTextFn, [String(args.texto ?? "")]);
-          await sleep(800); await waitLoad(tab.id, 6000);
+          await waitLoad(tab.id, 6000);
+          const fim = await esperarEstavel(tab.id, 4000);
+          if (typeof out === "string" && !fotoMudou(foto0, fim)) out += " — nada visível mudou na página; confira o alvo ou tente outro texto";
         } else if (tool === "recarregar") {
           await chrome.tabs.reload(tab.id);
           await sleep(500); await waitLoad(tab.id);

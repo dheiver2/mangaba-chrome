@@ -21,6 +21,36 @@ const achar = (snap, texto) => indice(snap, (x) => (x.texto || "").trim().includ
 let falhas = 1;
 try {
   falhas = await rodarCasos([
+    ["Clique sem efeito visível é reportado ao agente", async () => {
+      await ir();
+      const snap = await c.acao("snapshot");
+      const i = achar(snap, "Botão sem efeito");
+      assert.ok(Number.isInteger(i), "botão sem efeito não apareceu no mapa da página");
+      const r = await c.acao("clicar", { i });
+      assert.ok(r.ok, r.error);
+      assert.match(String(r.out ?? ""), /nada visível mudou/);
+    }],
+    ["Clique que muda a página é reportado com o efeito", async () => {
+      await ir();
+      const snap = await c.acao("snapshot");
+      const i = achar(snap, "Abrir modal");
+      assert.ok(Number.isInteger(i), "botão do modal não apareceu no mapa");
+      const r = await c.acao("clicar", { i });
+      assert.ok(r.ok, r.error);
+      assert.doesNotMatch(String(r.out ?? ""), /nada visível mudou/);
+    }],
+    ["Clicar pelo papel e nome visível, sem índice", async () => {
+      await ir();
+      const r = await c.acao("clicar", { papel: "button", nome: "Abrir modal" });
+      assert.ok(r.ok, r.error);
+      assert.doesNotMatch(String(r.out ?? ""), /nada visível mudou/);
+    }],
+    ["Nome inexistente devolve erro claro, sem clicar em outra coisa", async () => {
+      await ir();
+      const r = await c.acao("clicar", { papel: "button", nome: "Botão que não existe xyz" });
+      assert.equal(r.ok, false);
+      assert.match(String(r.error ?? r.out ?? ""), /nenhum button/);
+    }],
     ["Iframe: clica no botão dentro do iframe", async () => {
       await ir();
       const snap = await c.acao("snapshot");

@@ -218,7 +218,7 @@ async function runHermes(task) {
       }
       if (quadro.evento === "erro") {
         const erro = JSON.parse(quadro.dados).erro || "";
-        throw erroHermes(erro, /^chave do Mangaba Router recusada/.test(erro));
+        throw erroHermes(erro, /^(chave do Mangaba Router recusada|Mangaba Router rejected)/i.test(erro));
       }
       if (quadro.dados === "[DONE]") break;
       try {

@@ -74,7 +74,7 @@ try {
         await new Promise((r) => setTimeout(r, 800));
         return [...document.querySelectorAll(".msg.assistant, .assistant")].map((e) => e.innerText).join(" ");
       })()`);
-      assert.match(primeira, /Antes da primeira tarefa/);
+      assert.match(primeira, /Antes da primeira tarefa|Before your first task/);
       await espera(1000);
       const segunda = await c.painel.avaliar(`(async () => {
         await new Promise((r) => setTimeout(r, 1000));
