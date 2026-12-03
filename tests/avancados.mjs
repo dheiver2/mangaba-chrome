@@ -51,6 +51,39 @@ try {
       assert.equal(r.ok, false);
       assert.match(String(r.error ?? r.out ?? ""), /nenhum button/);
     }],
+    ["Clique que só muda aria-expanded é reconhecido como efeito", async () => {
+      await ir();
+      const snap = await c.acao("snapshot");
+      const i = achar(snap, "Menu");
+      assert.ok(Number.isInteger(i), "menu não apareceu no mapa");
+      const r = await c.acao("clicar", { i });
+      assert.ok(r.ok, r.error);
+      assert.doesNotMatch(String(r.out ?? ""), /nada visível mudou/);
+    }],
+    ["Clicar por nome dentro de iframe", async () => {
+      await ir();
+      const r = await c.acao("clicar", { papel: "button", nome: "Botão no iframe" });
+      assert.ok(r.ok, r.error);
+      await espera(300);
+      assert.equal(await ler(`document.getElementById('quadro').contentDocument.getElementById('dentro').textContent`), "clicado no iframe");
+    }],
+    ["Clicar por nome dentro de shadow DOM", async () => {
+      await ir();
+      const r = await c.acao("clicar", { papel: "button", nome: "Botão no shadow" });
+      assert.ok(r.ok, r.error);
+      await espera(300);
+      assert.equal(await ler(`document.querySelector('sombra-widget').shadowRoot.getElementById('sombra-st').textContent`), "clicado no shadow");
+    }],
+    ["Índice perdido refaz o mapa sozinho e devolve os novos índices", async () => {
+      await ir();
+      const snap = await c.acao("snapshot");
+      const i = achar(snap, "Abrir modal");
+      assert.ok(Number.isInteger(i));
+      await ir(); // recarrega: o índice antigo deixa de valer
+      const r = await c.acao("clicar", { i });
+      assert.equal(r.ok, false);
+      assert.match(String(r.error ?? ""), /Refiz o mapa/);
+    }],
     ["Iframe: clica no botão dentro do iframe", async () => {
       await ir();
       const snap = await c.acao("snapshot");

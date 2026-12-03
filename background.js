@@ -43,18 +43,58 @@ const invalidateSnapshot = async (tabId, url) => {
 // pediu — com várias janelas do Chrome abertas, isso lia a aba errada silenciosamente.
 // permitirInterna: ações que só trocam o endereço (navegar, voltar…) funcionam também a
 // partir de uma aba nova ou about:blank, onde não dá para ler nem mexer na página.
+// ---- Google Ads: trava fixa de cobrança e confirmação humana para alterações ----
+// Cobrança e pagamento nunca são feitos pela extensão. Alterações pedem confirmação numa caixa
+// nativa da página, que só o usuário responde.
+const ADS_BLOQUEAR = /fundos|pagamento|pagar|cobran|cart[aã]o|\bpix\b|faturamento|termos e condi|excluir conta|apagar conta|remover conta|delete account|add funds|payment|billing/i;
+const ADS_CONFIRMAR = /pausar|ativar|salvar|aplicar|remover|excluir|alterar|editar|publicar|confirmar|enviar|criar|or[çc]amento|lance|pause|enable|save|apply|remove|delete|edit|create|digit|escrever/i;
+const ehAds = (url) => { try { return /(^|\.)ads\.google\.com$/.test(new URL(url).hostname); } catch { return false; } };
+
+// Rótulo visível do elemento [i] (para decidir se é cobrança ou alteração).
+function rotuloDe(tabId, i) {
+  return exec(tabId, (idx) => {
+    const el = (window.__mgbEls || [])[idx];
+    if (!el) return "";
+    return String(el.getAttribute("aria-label") || el.innerText || el.value || el.title || "").replace(/\s+/g, " ").slice(0, 120);
+  }, [i]).catch(() => "");
+}
+
+async function guardaAds(tab, ferramenta, rotulo, texto) {
+  if (!ehAds(tab.url)) return;
+  const url = tab.url || "";
+  const nome = String(rotulo || "").slice(0, 120);
+  if (/\/billing|\/payments/i.test(url) || ADS_BLOQUEAR.test(nome) || ADS_BLOQUEAR.test(String(texto || ""))) {
+    throw new Error("bloqueado: cobrança ou pagamento no Google Ads precisa ser feito por você, na sua conta");
+  }
+  if (ferramenta === "digitar" || ADS_CONFIRMAR.test(nome) || ADS_CONFIRMAR.test(String(texto || ""))) {
+    const pergunta = "Mangaba AI quer executar no Google Ads:\n\n" + ferramenta + " — \"" + (nome || texto || "").slice(0, 80) + "\"\n\nPermitir?";
+    const ok = await exec(tab.id, (msg) => window.confirm(msg), [pergunta]).catch(() => false);
+    if (ok !== true) throw new Error("cancelado: você não confirmou esta ação no Google Ads");
+  }
+}
+
 // ---- Verificação de efeito: a ação mudou algo na página? ----
 // Foto leve da página (URL, tamanho do texto, nº de elementos, diálogo aberto). Serve para
 // dizer ao agente se o clique teve efeito, em vez de seguir como se tivesse dado certo.
 function fotoFn() {
+  // estado dos controles: expandido/marcado/selecionado/pressionado, valores e checkboxes
+  const partes = [...document.querySelectorAll('[aria-expanded],[aria-checked],[aria-selected],[aria-pressed],input,select,textarea')]
+    .map((e) => [e.getAttribute("aria-expanded"), e.getAttribute("aria-checked"), e.getAttribute("aria-selected"), e.getAttribute("aria-pressed"), e.value, e.checked ? 1 : 0].join("~"))
+    .join("|");
+  let h = 0;
+  for (let k = 0; k < partes.length; k++) h = (h * 31 + partes.charCodeAt(k)) | 0;
   return {
     url: location.href,
     txt: document.body ? document.body.innerText.length : 0,
     els: document.getElementsByTagName("*").length,
     modal: !!document.querySelector('[role="dialog"]:not([hidden]),dialog[open]'),
+    ctl: partes.length + ":" + h,
   };
 }
-const fotoMudou = (a, b) => !a || !b || a.url !== b.url || a.txt !== b.txt || a.els !== b.els || a.modal !== b.modal;
+const fotoMudou = (a, b) => !a || !b || a.url !== b.url || a.txt !== b.txt || a.els !== b.els || a.modal !== b.modal || a.ctl !== b.ctl;
+
+// Google Ads e outras páginas pesadas recebem mais tempo para estabilizar.
+const limiteDeEspera = (url) => (ehAds(url) ? 10000 : 4000);
 
 // Espera a página parar de mudar (duas fotos iguais seguidas) ou estourar o limite.
 async function esperarEstavel(tabId, limiteMs = 4000) {
@@ -315,20 +355,41 @@ const alvoNomeFn = (papel, nome) => {
     return "";
   };
   const nomeDe = (el) => String(el.getAttribute("aria-label") || (el.labels && el.labels[0] && el.labels[0].innerText) || el.value || el.innerText || el.title || "").toLowerCase().trim();
-  const cand = [...document.querySelectorAll('a[href],button,input,select,textarea,summary,[role],[contenteditable="true"],[onclick]')]
-    .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; })
-    .filter((el) => !papelPedido || papelDe(el) === papelPedido);
-  const exatos = cand.filter((e) => nomeDe(e) === alvo);
-  const el = exatos[0] || cand.find((e) => nomeDe(e).includes(alvo));
-  if (!el) return { ok: false, erro: "nenhum " + (papelPedido || "elemento") + " com o nome \"" + nome + "\" está visível na página" };
+  // Coleta elementos da página, dos shadow roots abertos e dos iframes da mesma origem.
+  const SEL = 'a[href],button,input,select,textarea,summary,[role],[contenteditable="true"],[onclick]';
+  const coletar = (raiz, docDoEl, saida) => {
+    for (const el of raiz.querySelectorAll(SEL)) saida.push({ el, doc: docDoEl });
+    for (const el of raiz.querySelectorAll("*")) {
+      if (el.shadowRoot) coletar(el.shadowRoot, docDoEl, saida);
+      if (el.tagName === "IFRAME") {
+        try { if (el.contentDocument) coletar(el.contentDocument, el.contentDocument, saida); } catch { /* outra origem: fica de fora */ }
+      }
+    }
+    return saida;
+  };
+  const todos = coletar(document, document, []);
+  const visivel = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const cand = todos.filter((x) => visivel(x.el) && (!papelPedido || papelDe(x.el) === papelPedido));
+  const pick = cand.find((x) => nomeDe(x.el) === alvo) || cand.find((x) => nomeDe(x.el).includes(alvo));
+  if (!pick) return { ok: false, erro: "nenhum " + (papelPedido || "elemento") + " com o nome \"" + nome + "\" está visível na página" };
+  const el = pick.el;
+  const exatos = cand.filter((x) => nomeDe(x.el) === alvo).length;
   el.scrollIntoView({ block: "center", inline: "center" });
   window.__mgbAlvo = el;
+  // coordenadas no viewport da aba: soma o deslocamento de cada iframe até o topo
   const r = el.getBoundingClientRect();
-  const x = (Math.max(r.left, 0) + Math.min(r.right, window.innerWidth)) / 2;
-  const y = (Math.max(r.top, 0) + Math.min(r.bottom, window.innerHeight)) / 2;
-  const topo = document.elementFromPoint(x, y);
+  let x = (Math.max(r.left, 0) + Math.min(r.right, el.ownerDocument.defaultView.innerWidth)) / 2;
+  let y = (Math.max(r.top, 0) + Math.min(r.bottom, el.ownerDocument.defaultView.innerHeight)) / 2;
+  let w = el.ownerDocument.defaultView;
+  while (w && w.frameElement) {
+    const fr = w.frameElement.getBoundingClientRect();
+    x += fr.left + w.frameElement.clientLeft;
+    y += fr.top + w.frameElement.clientTop;
+    w = w.parent;
+  }
+  const topo = el.getRootNode().elementFromPoint ? el.getRootNode().elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
   const coberto = topo && topo !== el && !el.contains(topo) && !topo.contains(el) ? topo.tagName.toLowerCase() : null;
-  return { ok: true, x, y, coberto, nome: nomeDe(el), ambiguo: exatos.length > 1, desabilitado: !!el.disabled || el.getAttribute("aria-disabled") === "true" };
+  return { ok: true, x, y, coberto, nome: nomeDe(el), ambiguo: exatos > 1, desabilitado: !!el.disabled || el.getAttribute("aria-disabled") === "true" };
 };
 
 // Foca o campo [i] e seleciona o conteúdo, para o texto digitado substituir o que havia.
@@ -701,7 +762,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           // pelo nome visível (papel + nome), se informado; senão pelo índice [N]
           let alvo = args.nome ? await exec(tab.id, alvoNomeFn, [String(args.papel || ""), String(args.nome)]).catch(() => null) : null;
           if (!alvo?.ok && args.i !== undefined && args.i !== null) alvo = await exec(tab.id, alvoFn, [args.i]).catch(() => null);
+          if (!alvo?.ok && args.i != null && !args.nome) {
+            // índice perdido: refaz o mapa da página na hora e devolve o novo ao agente
+            const novoMapa = await exec(tab.id, snapshotFn).catch(() => "");
+            const sessao = await getSessionHash(tab.id);
+            cacheSnapshot(tab.id, tab.url, sessao, novoMapa);
+            throw new Error((alvo?.erro || "o elemento mudou") + ". Refiz o mapa da página; use os novos índices:\n" + String(novoMapa).slice(0, 4000));
+          }
           if (!alvo?.ok) throw new Error(alvo?.erro || "informe o índice [N] ou o nome visível do elemento");
+          await guardaAds(tab, "clicar", alvo.nome || (args.i != null ? await rotuloDe(tab.id, args.i) : ""), args.texto);
           await mostrarSeta(tab.id, alvo.x, alvo.y, "clicando", msg.agente);
           const antes = (await chrome.tabs.get(tab.id)).url;
           const foto0 = await exec(tab.id, fotoFn).catch(() => null);
@@ -713,7 +782,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
             else await exec(tab.id, () => { if (window.__mgbAlvo) window.__mgbAlvo.click(); return true; });
           }
           await waitLoad(tab.id, 6000);
-          const fim = await esperarEstavel(tab.id, 4000);
+          const fim = await esperarEstavel(tab.id, limiteDeEspera(tab.url));
           const depois = (await chrome.tabs.get(tab.id)).url;
           out = "cliquei em " + (args.i !== undefined && args.i !== null ? "[" + args.i + "]" : "\"" + (alvo.nome || args.nome) + "\"") + (real ? "" : " (modo simulado)")
             + (alvo.desabilitado ? " — atenção: o elemento estava desabilitado" : "")
@@ -723,6 +792,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
             + (fotoMudou(foto0, fim) ? "" : " — nada visível mudou na página; confira o alvo ou tente outro elemento");
         } else if (tool === "digitar") {
           const texto = String(args.texto ?? "");
+          await guardaAds(tab, "digitar", await rotuloDe(tab.id, args.i), texto);
           const alvo = await exec(tab.id, alvoFn, [args.i]).catch(() => null);
           if (alvo?.ok) await mostrarSeta(tab.id, alvo.x, alvo.y, "digitando", msg.agente);
           const foco = await exec(tab.id, focoFn, [args.i, true]);
@@ -819,6 +889,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         else if (tool === "hover") { out = await exec(tab.id, hoverFn, [args.i]); await sleep(400); }
         else if (tool === "limpar") out = await exec(tab.id, clearFn, [args.i]);
         else if (tool === "clicar_texto") {
+          await guardaAds(tab, "clicar_texto", String(args.texto ?? ""), String(args.texto ?? ""));
           const foto0 = await exec(tab.id, fotoFn).catch(() => null);
           out = await exec(tab.id, clickTextFn, [String(args.texto ?? "")]);
           await waitLoad(tab.id, 6000);
