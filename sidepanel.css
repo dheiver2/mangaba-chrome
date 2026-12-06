@@ -235,3 +235,13 @@ textarea {
 .tela-erro:empty { display: none; }
 .tela-link { align-self: flex-start; background: none; border: none; padding: 0; font: inherit; font-size: 13px; color: var(--laranja-escuro); cursor: pointer; text-decoration: underline; }
 
+
+/* Lista de conversas (☰) */
+#conversas { padding: 8px; border-bottom: 1px solid #EADFD6; background: #fff; max-height: 50%; overflow: auto; }
+#conversas .btn-nova { width: 100%; margin-bottom: 6px; }
+#listaConversas { list-style: none; margin: 0; padding: 0; }
+#listaConversas li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+#listaConversas li:hover { background: #FBF7F2; }
+#listaConversas li.ativa { background: #FBF1EA; font-weight: 600; }
+.conv-titulo { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conv-apagar { border: 0; background: none; color: #999; cursor: pointer; font-size: 16px; }

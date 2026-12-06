@@ -21,6 +21,69 @@ const achar = (snap, texto) => indice(snap, (x) => (x.texto || "").trim().includ
 let falhas = 1;
 try {
   falhas = await rodarCasos([
+    ["Clique sem efeito visível é reportado ao agente", async () => {
+      await ir();
+      const snap = await c.acao("snapshot");
+      const i = achar(snap, "Botão sem efeito");
+      assert.ok(Number.isInteger(i), "botão sem efeito não apareceu no mapa da página");
+      const r = await c.acao("clicar", { i });
+      assert.ok(r.ok, r.error);
+      assert.match(String(r.out ?? ""), /nada visível mudou/);
+    }],
+    ["Clique que muda a página é reportado com o efeito", async () => {
+      await ir();
+      const snap = await c.acao("snapshot");
+      const i = achar(snap, "Abrir modal");
+      assert.ok(Number.isInteger(i), "botão do modal não apareceu no mapa");
+      const r = await c.acao("clicar", { i });
+      assert.ok(r.ok, r.error);
+      assert.doesNotMatch(String(r.out ?? ""), /nada visível mudou/);
+    }],
+    ["Clicar pelo papel e nome visível, sem índice", async () => {
+      await ir();
+      const r = await c.acao("clicar", { papel: "button", nome: "Abrir modal" });
+      assert.ok(r.ok, r.error);
+      assert.doesNotMatch(String(r.out ?? ""), /nada visível mudou/);
+    }],
+    ["Nome inexistente devolve erro claro, sem clicar em outra coisa", async () => {
+      await ir();
+      const r = await c.acao("clicar", { papel: "button", nome: "Botão que não existe xyz" });
+      assert.equal(r.ok, false);
+      assert.match(String(r.error ?? r.out ?? ""), /nenhum button/);
+    }],
+    ["Clique que só muda aria-expanded é reconhecido como efeito", async () => {
+      await ir();
+      const snap = await c.acao("snapshot");
+      const i = achar(snap, "Menu");
+      assert.ok(Number.isInteger(i), "menu não apareceu no mapa");
+      const r = await c.acao("clicar", { i });
+      assert.ok(r.ok, r.error);
+      assert.doesNotMatch(String(r.out ?? ""), /nada visível mudou/);
+    }],
+    ["Clicar por nome dentro de iframe", async () => {
+      await ir();
+      const r = await c.acao("clicar", { papel: "button", nome: "Botão no iframe" });
+      assert.ok(r.ok, r.error);
+      await espera(300);
+      assert.equal(await ler(`document.getElementById('quadro').contentDocument.getElementById('dentro').textContent`), "clicado no iframe");
+    }],
+    ["Clicar por nome dentro de shadow DOM", async () => {
+      await ir();
+      const r = await c.acao("clicar", { papel: "button", nome: "Botão no shadow" });
+      assert.ok(r.ok, r.error);
+      await espera(300);
+      assert.equal(await ler(`document.querySelector('sombra-widget').shadowRoot.getElementById('sombra-st').textContent`), "clicado no shadow");
+    }],
+    ["Índice perdido refaz o mapa sozinho e devolve os novos índices", async () => {
+      await ir();
+      const snap = await c.acao("snapshot");
+      const i = achar(snap, "Abrir modal");
+      assert.ok(Number.isInteger(i));
+      await ir(); // recarrega: o índice antigo deixa de valer
+      const r = await c.acao("clicar", { i });
+      assert.equal(r.ok, false);
+      assert.match(String(r.error ?? ""), /Refiz o mapa/);
+    }],
     ["Iframe: clica no botão dentro do iframe", async () => {
       await ir();
       const snap = await c.acao("snapshot");

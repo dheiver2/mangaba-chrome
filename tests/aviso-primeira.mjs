@@ -28,7 +28,7 @@ try {
     return JSON.stringify({ textos: [...document.querySelectorAll("#chat *")].map((e) => e.innerText).filter((t) => t && t.includes("Antes da primeira")).slice(0, 2), aviso: localStorage.getItem("avisoEnvioVisto"), campo: input.value });
   })()`);
   console.log("   primeira tentativa:", primeiraTela);
-  assert.match(primeiraTela, /Antes da primeira tarefa/);
+  assert.match(primeiraTela, /Antes da primeira tarefa|Before your first task/);
   console.log("OK: aviso exibido na primeira tentativa");
 } finally {
   await c.fechar?.();

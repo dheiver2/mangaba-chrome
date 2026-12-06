@@ -6,7 +6,7 @@ const DB_VERSION = 2;
 const STORE_CHAT = "chat_history";
 const STORE_AGENT = "agent_history";
 const STORE_MEMORY = "memory";
-const MAX_HISTORY = 100;
+const MAX_HISTORY = 1000; // mensagens guardadas no total, somando todas as conversas
 const HISTORY_TTL = 30 * 24 * 60 * 60 * 1000; // 30 dias
 const MAX_MEMORIES = 50; // fatos de longo prazo: poucos e úteis, sem TTL (persistem até o usuário apagar)
 
@@ -48,7 +48,7 @@ async function initDB() {
   });
 }
 
-async function addChatMessage(role, content) {
+async function addChatMessage(role, content, conversa = CONVERSA_GERAL) {
   await initDB();
   const tx = db.transaction([STORE_CHAT], "readwrite");
   const store = tx.objectStore(STORE_CHAT);
@@ -57,6 +57,7 @@ async function addChatMessage(role, content) {
     id: Date.now() + "_" + Math.random().toString(36).slice(2),
     role,
     content,
+    conversa,
     ts: Date.now()
   };
 
@@ -90,21 +91,48 @@ async function addAgentResult(task, result) {
   });
 }
 
-async function getChatHistory() {
+// Conversas: cada mensagem guarda o id da conversa. Mensagens antigas (sem id) caem em "geral".
+const CONVERSA_GERAL = "geral";
+
+async function todasMensagens() {
   await initDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction([STORE_CHAT], "readonly");
-    const store = tx.objectStore(STORE_CHAT);
-    const index = store.index("ts");
-
-    const req = index.getAll();
+    const req = tx.objectStore(STORE_CHAT).index("ts").getAll();
     req.onerror = () => reject(req.error);
-    req.onsuccess = () => {
-      const msgs = req.result || [];
-      // Retornar apenas últimas MAX_HISTORY mensagens
-      resolve(msgs.slice(-MAX_HISTORY).map(m => ({ role: m.role, content: m.content })));
-    };
+    req.onsuccess = () => resolve(req.result || []);
   });
+}
+
+async function getChatHistory(conversa = CONVERSA_GERAL) {
+  const msgs = await todasMensagens();
+  return msgs
+    .filter((m) => (m.conversa || CONVERSA_GERAL) === conversa)
+    .slice(-MAX_HISTORY)
+    .map((m) => ({ role: m.role, content: m.content }));
+}
+
+// Lista das conversas, da mais recente para a mais antiga, com o título pela primeira pergunta.
+async function listarConversas() {
+  const msgs = await todasMensagens();
+  const porId = new Map();
+  for (const m of msgs) {
+    const id = m.conversa || CONVERSA_GERAL;
+    const c = porId.get(id) || { id, titulo: "", ts: 0 };
+    if (!c.titulo && m.role === "user") c.titulo = String(m.content).replace(/\s+/g, " ").trim().slice(0, 60);
+    c.ts = Math.max(c.ts, m.ts);
+    porId.set(id, c);
+  }
+  return [...porId.values()].map((c) => ({ ...c, titulo: c.titulo || "Nova conversa" })).sort((a, b) => b.ts - a.ts);
+}
+
+async function apagarConversa(conversa) {
+  await initDB();
+  const msgs = await todasMensagens();
+  const tx = db.transaction([STORE_CHAT], "readwrite");
+  const store = tx.objectStore(STORE_CHAT);
+  for (const m of msgs) if ((m.conversa || CONVERSA_GERAL) === conversa) store.delete(m.id);
+  return new Promise((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); });
 }
 
 async function getAgentHistory() {

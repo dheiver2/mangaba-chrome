@@ -1,6 +1,6 @@
 {
   "name": "mangaba-chrome",
-  "version": "2.18.0",
+  "version": "2.18.2",
   "description": "AI assistant in the browser with autonomous AI agents",
   "scripts": {
     "build": "bash build.sh prod",

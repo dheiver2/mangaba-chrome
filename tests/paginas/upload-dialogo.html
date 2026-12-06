@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>inicial</title></head>
+<body>
+  <label>Anexo do contrato <input type="file" id="arq"></label>
+  <script>
+    document.getElementById('arq').addEventListener('change', (e) => {
+      const f = e.target.files[0];
+      document.title = f ? 'recebeu:' + f.name + ':' + f.size : 'vazio';
+    });
+  </script>
+</body></html>

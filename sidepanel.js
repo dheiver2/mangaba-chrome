@@ -3,6 +3,8 @@ const chat = $("chat");
 const input = $("input");
 const btnSend = $("btnSend");
 const agentHistory = []; // modo agente {task, resposta}
+let conversaAtual = "geral"; // id da conversa aberta no painel (ver db.js)
+const novaConversaId = () => "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // windowId da janela ONDE ESTA side panel está aberta — enviado em toda mensagem pro
@@ -39,15 +41,72 @@ $("ctxPagina").onchange = () => {
   salvarCfgSync();
 };
 
-// Carregar histórico ao iniciar
+const BOAS_VINDAS = "Hi! I'm Mangaba. Ask for a task (e.g. \"summarize this page\", \"comment on the first video\") and I'll control the browser for you.";
+
+// Mostra a conversa aberta (ou as boas-vindas, se estiver vazia) e atualiza a lista.
+async function carregarConversa() {
+  chat.innerHTML = "";
+  const msgs = await getChatHistory(conversaAtual);
+  if (!msgs.length) addMsg("assistant").textContent = BOAS_VINDAS;
+  for (const msg of msgs) {
+    const div = addMsg(msg.role);
+    if (msg.role === "assistant") setAssistant(div, msg.content);
+    else div.textContent = msg.content;
+  }
+  renderConversas();
+}
+
+async function abrirConversa(id) {
+  conversaAtual = id;
+  $("conversas").classList.add("hidden");
+  await carregarConversa();
+}
+
+async function renderConversas() {
+  const ul = $("listaConversas");
+  ul.innerHTML = "";
+  let lista = await listarConversas();
+  if (!lista.some((c) => c.id === conversaAtual)) lista = [{ id: conversaAtual, titulo: "Nova conversa" }, ...lista];
+  for (const c of lista) {
+    const li = document.createElement("li");
+    if (c.id === conversaAtual) li.classList.add("ativa");
+    const titulo = document.createElement("span");
+    titulo.className = "conv-titulo";
+    titulo.textContent = c.titulo;
+    const apagar = document.createElement("button");
+    apagar.className = "conv-apagar";
+    apagar.title = "Delete conversation";
+    apagar.textContent = "×";
+    li.append(titulo, apagar);
+    li.onclick = () => abrirConversa(c.id);
+    apagar.onclick = async (e) => {
+      e.stopPropagation();
+      if (!confirm("Delete this conversation? This cannot be undone.")) return;
+      await apagarConversa(c.id);
+      if (c.id === conversaAtual) conversaAtual = novaConversaId();
+      await carregarConversa();
+    };
+    ul.appendChild(li);
+  }
+}
+
+$("btnConversas").onclick = () => {
+  const painel = $("conversas");
+  painel.classList.toggle("hidden");
+  if (!painel.classList.contains("hidden")) renderConversas();
+};
+$("btnNovaConversa").onclick = async () => {
+  conversaAtual = novaConversaId();
+  $("conversas").classList.add("hidden");
+  await carregarConversa();
+};
+
+// Carregar a conversa mais recente ao iniciar
 (async () => {
   try {
-    const msgs = await getChatHistory();
-    for (const msg of msgs) {
-      const div = addMsg(msg.role);
-      if (msg.role === "assistant") setAssistant(div, msg.content);
-      else div.textContent = msg.content;
-    }
+    const lista = await listarConversas();
+    conversaAtual = lista[0] ? lista[0].id : novaConversaId();
+    await carregarConversa();
   } catch { /* histórico vazio no primeiro uso */ }
 })();
 
@@ -55,8 +114,8 @@ $("btnSettings").onclick = () => $("settings").classList.toggle("hidden");
 $("btnClearHistory").onclick = async () => {
   if (confirm("Are you sure you want to clear ALL history? This cannot be undone.")) {
     await clearHistory();
-    chat.innerHTML = '';
-    addMsg("assistant").textContent = "History cleared. Start a new conversation.";
+    conversaAtual = novaConversaId();
+    await carregarConversa();
   }
 };
 
@@ -160,7 +219,7 @@ function addMsg(cls, text) {
 
   // Salvar ao histórico (assincronamente, sem bloquear UI)
   if (text && text !== "…") {
-    addChatMessage(cls, finalText).catch(() => {});
+    addChatMessage(cls, finalText, conversaAtual).catch(() => {});
   }
 
   return div;

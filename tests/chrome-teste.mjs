@@ -26,13 +26,14 @@ function conectar(wsUrl) {
   };
 }
 
-export async function abrirChrome(urlInicial, { porta = 9333, dist = resolve("dist") } = {}) {
+export async function abrirChrome(urlInicial, { porta = 9333, dist = resolve("dist"), extraArgs = [] } = {}) {
   const perfil = mkdtempSync(join(tmpdir(), "mgb-chrome-"));
   // O Chrome de marca não aceita mais --load-extension; a extensão entra pelo comando
   // Extensions.loadUnpacked do CDP, que só existe no transporte por pipe.
   const chrome = spawn(CHROME, [
     "--headless=new", `--remote-debugging-port=${porta}`, "--remote-debugging-pipe", "--enable-unsafe-extension-debugging",
     `--user-data-dir=${perfil}`, "--no-first-run", "--window-size=1280,900", "--lang=pt-BR", "about:blank",
+    ...extraArgs,
   ], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
   const [, , , entradaPipe, saidaPipe] = chrome.stdio;
   let buf = "";

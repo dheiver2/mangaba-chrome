@@ -6,6 +6,13 @@
 const ACCOUNT_KEY = "mangaba_account"; // {apiUrl, token, user} em chrome.storage.local
 const ACCOUNT_DEFAULT_URL = "https://conta.mangaba.ia.br";
 const SYNC_RECORD_LIMIT = 100;
+const CHAT_SYNC_LIMIT = 1000; // mensagens de todas as conversas que sobem para a conta
+const SYNC_MAX_BYTES = 1200000; // a conta aceita até 1,5 MB por envio; deixa folga
+function limitarPorTamanho(registros) {
+  const lista = registros.slice();
+  while (lista.length > 1 && JSON.stringify(lista).length > SYNC_MAX_BYTES) lista.shift();
+  return lista;
+}
 
 async function accountLoad() {
   try {
@@ -73,7 +80,8 @@ async function syncPush(account, { recordsOnly = false } = {}) {
   const req = (kind, payload) => accountRequest(account.apiUrl, "/sync/" + kind, { method: "PUT", body: { payload }, token: account.token });
   if (!recordsOnly) await req("settings", syncableSettings());
   const byRecent = (a, b) => (a.ts || 0) - (b.ts || 0);
-  const chat = (await listStore("chat_history")).sort(byRecent).slice(-SYNC_RECORD_LIMIT);
+  // conversas: mais mensagens que o limite antigo, cortando as mais antigas se passar do tamanho aceito pela conta
+  const chat = limitarPorTamanho((await listStore("chat_history")).sort(byRecent).slice(-CHAT_SYNC_LIMIT));
   const agent = (await listStore("agent_history")).sort(byRecent).slice(-SYNC_RECORD_LIMIT);
   const memory = await listStore("memory");
   await req("chat", chat);
