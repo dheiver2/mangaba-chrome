@@ -305,6 +305,32 @@ const flashFn = (el) => {
 };
 // Localiza o elemento [i] para uma ação "de verdade": rola até ele e devolve o centro em
 // coordenadas da janela principal (somando os iframes), avisando se está coberto ou desabilitado.
+// Upload sem caminho de disco: monta um File a partir de base64 e dispara input/change.
+// Campos de arquivo costumam ficar escondidos (snapshot não os lista): localiza por índice ou por rótulo.
+const uploadFn = (i, rotulo, nome, b64, tipo) => {
+  let el = Number.isInteger(i) && window.__mgbEls ? window.__mgbEls[i] : null;
+  if (el && !(el.tagName === "INPUT" && el.type === "file")) el = null;
+  if (!el) {
+    const todos = [...document.querySelectorAll('input[type="file"]')];
+    const r = String(rotulo || "").trim().toLowerCase();
+    const achados = r ? todos.filter((x) => {
+      const lab = x.labels && x.labels[0] ? x.labels[0].textContent : "";
+      return [lab, x.getAttribute("aria-label"), x.name, x.id].some((t) => String(t || "").toLowerCase().includes(r));
+    }) : todos;
+    if (achados.length !== 1) return { ok: false, erro: achados.length ? "rótulo ambíguo: há mais de um campo de arquivo" : "campo de arquivo não encontrado; informe i ou um rótulo" };
+    el = achados[0];
+  }
+  let bin;
+  try { bin = atob(b64); } catch { return { ok: false, erro: "conteúdo base64 inválido" }; }
+  const bytes = new Uint8Array(bin.length);
+  for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+  const dt = new DataTransfer();
+  dt.items.add(new File([bytes], nome, { type: tipo || "application/octet-stream" }));
+  el.files = dt.files;
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+  return { ok: true, nome, tamanho: bytes.length };
+};
 const alvoFn = (i) => {
   const el = (window.__mgbEls || [])[i];
   if (!el) return { ok: false, erro: "o elemento [" + i + "] não existe; faça snapshot de novo" };
@@ -752,6 +778,17 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
             const sessionId = await getSessionHash(tab.id);
             cacheSnapshot(tab.id, tab.url, sessionId, out);
           }
+        }
+        else if (tool === "enviar_arquivo") {
+          const b64 = String(args.base64 ?? "");
+          if (b64.length > 7000000) throw new Error("arquivo grande demais (limite de ~5 MB)");
+          const nome = String(args.nome ?? "arquivo.txt").replace(/[\\/\0]/g, "_").slice(0, 120);
+          const rot = String(args.rotulo ?? "");
+          await guardaAds(tab, "enviar_arquivo", Number.isInteger(args.i) ? await rotuloDe(tab.id, args.i) : rot, nome);
+          const r = await exec(tab.id, uploadFn, [Number.isInteger(args.i) ? args.i : null, rot, nome, b64, String(args.tipo ?? "")]);
+          if (!r.ok) throw new Error(r.erro);
+          out = `enviei o arquivo ${r.nome} (${r.tamanho} bytes) ao campo [${args.i}]`;
+          await sleep(600);
         }
         else if (tool === "formulario") out = await exec(tab.id, formFn);
         else if (tool === "preencher") out = await exec(tab.id, preencherFn, [args.campos || []]);
