@@ -1,0 +1,141 @@
+<!doctype html><html lang="pt-br"><head><meta charset="utf-8"><title>editor-simulado</title>
+<style>
+body{font-family:sans-serif;margin:0;display:grid;grid-template-columns:220px 1fr;height:100vh;overflow:hidden}
+#lateral{overflow:auto;border-right:1px solid #ccc}
+#lista{position:relative}
+main{display:flex;flex-direction:column;min-width:0}
+.barra{background:#eee;padding:6px;display:flex;gap:10px;align-items:center}
+#tela{position:relative;flex:1;overflow:auto;background:#fafafa}
+#pagina{position:relative;height:1200px;width:900px}
+.el{position:absolute;width:260px;min-height:44px;padding:8px;border:1px solid #999;background:#fff;box-sizing:border-box;user-select:none}
+.el.sel{outline:2px solid #2060ff}
+.el .txt[contenteditable=true]{outline:1px dashed #2060ff;min-height:20px}
+.mais{display:none;position:absolute;right:4px;top:4px}
+.el:hover .mais{display:inline-block}
+.pop{position:fixed;top:56px;left:240px;background:#fff;border:1px solid #000;padding:6px;display:none;gap:4px}
+.pop.aberto{display:flex}
+.pop button{width:28px;height:28px}
+#status{position:fixed;bottom:0;right:0;background:#222;color:#fff;padding:6px 10px;font-size:13px}
+</style></head>
+<body>
+<aside id="lateral"><div id="lista"></div></aside>
+<main>
+  <div class="barra">
+    <button id="btnCor">Cor</button>
+    <button id="btnSalvar">Salvar</button>
+    <label>Tamanho <input id="tam" role="combobox" aria-label="Tamanho" value="16" style="width:48px"></label>
+  </div>
+  <div id="tela"><div id="pagina"></div></div>
+</main>
+<div id="pop" class="pop" role="dialog" aria-label="Paleta"></div>
+<div id="status">pronto</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const status = (t) => { $("status").textContent = t; };
+let selecionado = null;
+let arrasto = null;
+let fimArrasto = 0;
+
+// Lista lateral virtualizada: só os itens da janela visível existem no DOM (300 no total).
+const N = 300, ALT = 40;
+const lateral = $("lateral"), lista = $("lista");
+lista.style.height = N * ALT + "px";
+function renderLista() {
+  const ini = Math.floor(lateral.scrollTop / ALT);
+  lista.textContent = "";
+  const fim = ini + Math.ceil(lateral.clientHeight / ALT) + 3; // cobre a altura visível do painel
+  for (let n = Math.max(0, ini - 2); n < Math.min(N, fim); n++) {
+    const b = document.createElement("div");
+    b.setAttribute("role", "button");
+    b.setAttribute("aria-label", "Modelo " + (n + 1));
+    b.textContent = "Modelo " + (n + 1);
+    b.style.cssText = "position:absolute;left:0;right:0;height:36px;top:" + n * ALT + "px;padding:8px;box-sizing:border-box;border-bottom:1px solid #eee";
+    b.onclick = () => status("Modelo " + (n + 1) + " escolhido");
+    lista.appendChild(b);
+  }
+}
+lateral.addEventListener("scroll", renderLista);
+renderLista();
+
+// Canvas: cartões absolutos, com ação "Duplicar" que só aparece no hover.
+const pagina = $("pagina");
+const cartoes = [
+  { id: "titulo", texto: "Título da página", top: 40, left: 40 },
+  { id: "caixa", texto: "Caixa A", top: 200, left: 40 },
+];
+for (const d of cartoes) {
+  const e = document.createElement("div");
+  e.className = "el"; e.id = d.id; e.setAttribute("role", "button"); e.setAttribute("aria-label", d.texto);
+  e.style.top = d.top + "px"; e.style.left = d.left + "px";
+  e.innerHTML = '<span class="txt">' + d.texto + '</span><button class="mais" aria-label="Duplicar">⧉</button>';
+  pagina.appendChild(e);
+  e.addEventListener("click", (ev) => {
+    if (ev.target.classList.contains("mais")) return;
+    if (Date.now() - fimArrasto < 300) return; // clique que sobra de um arrasto não seleciona de novo
+    selecionado = e; document.querySelectorAll(".el").forEach((x) => x.classList.toggle("sel", x === e));
+    status("Selecionado: " + d.texto);
+  });
+  // duplo clique entra em modo de edição do texto
+  e.addEventListener("dblclick", () => {
+    const t = e.querySelector(".txt");
+    t.contentEditable = "true"; t.focus();
+    status("Editando: " + d.texto);
+  });
+  e.querySelector(".txt").addEventListener("blur", (ev) => {
+    const t = ev.target;
+    if (t.contentEditable === "true") { t.contentEditable = "false"; status("Texto gravado: " + t.textContent); }
+  });
+  // arrastar: pointer down/move/up dentro do cartão
+  e.addEventListener("pointerdown", (ev) => {
+    if (e.querySelector(".txt").isContentEditable) return;
+    arrasto = { e, x: ev.clientX, y: ev.clientY, top: e.offsetTop, left: e.offsetLeft, moveu: false };
+  });
+}
+document.addEventListener("pointermove", (ev) => {
+  if (!arrasto) return;
+  arrasto.e.style.left = arrasto.left + (ev.clientX - arrasto.x) + "px";
+  arrasto.e.style.top = arrasto.top + (ev.clientY - arrasto.y) + "px";
+  if (Math.abs(ev.clientX - arrasto.x) + Math.abs(ev.clientY - arrasto.y) > 20) arrasto.moveu = true;
+});
+document.addEventListener("pointerup", () => {
+  if (arrasto && arrasto.moveu) { status("Movido para " + arrasto.e.offsetLeft + "," + arrasto.e.offsetTop); fimArrasto = Date.now(); }
+  arrasto = null;
+});
+pagina.addEventListener("click", (ev) => {
+  if (ev.target.closest(".el")) return;
+  selecionado = null; document.querySelectorAll(".el").forEach((x) => x.classList.remove("sel"));
+});
+// Duplicar aparece no hover do cartão
+document.querySelectorAll(".mais").forEach((b) => b.addEventListener("click", () => {
+  status("Duplicado: " + b.closest(".el").querySelector(".txt").textContent);
+}));
+
+// Paleta em popover (fora da árvore principal, no fim do body)
+const cores = ["#D95F0E", "#2060FF", "#1E8E3E"];
+const pop = $("pop");
+for (const c of cores) {
+  const b = document.createElement("button");
+  b.setAttribute("aria-label", "Cor " + c);
+  b.style.background = c;
+  b.onclick = () => {
+    pop.classList.remove("aberto");
+    if (!selecionado) return status("Selecione um elemento antes de escolher a cor");
+    selecionado.style.background = c;
+    status("Cor aplicada: " + c);
+  };
+  pop.appendChild(b);
+}
+$("btnCor").onclick = () => pop.classList.toggle("aberto");
+
+// Salvamento assíncrono: o aviso aparece só depois de 1,5 s
+$("btnSalvar").onclick = () => {
+  status("Salvando…");
+  setTimeout(() => status("Alterações salvas"), 1500);
+};
+
+// Combobox: Enter aplica o tamanho digitado
+$("tam").addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter") status("Tamanho " + ev.target.value);
+});
+</script>
+</body></html>
