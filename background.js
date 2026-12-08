@@ -518,9 +518,28 @@ const keyFn = (i, key) => {
   if (key === "Enter") el.closest("form")?.requestSubmit?.();
   return "pressionei " + key;
 };
-const scrollFn = (dir) => {
-  window.scrollBy({ top: dir === "cima" ? -600 : 600, behavior: "instant" });
-  return "rolei para " + dir;
+// Rola a janela, ou o painel rolável do elemento [i], ou o maior painel visível da tela.
+const scrollFn = (dir, i) => {
+  const passo = dir === "cima" ? -600 : 600;
+  const rolavel = (e) => e && e.scrollHeight > e.clientHeight + 4 && /(auto|scroll)/.test(getComputedStyle(e).overflowY);
+  const se = document.scrollingElement || document.documentElement;
+  if (!Number.isInteger(i) && rolavel(se)) { window.scrollBy({ top: passo, behavior: "instant" }); return "rolei a página para " + dir; }
+  let alvo = null;
+  const el = Number.isInteger(i) ? (window.__mgbEls || [])[i] : null;
+  if (el) { let e = el; while (e && !rolavel(e)) e = e.parentElement; alvo = e; }
+  if (!alvo) {
+    const vh = window.innerHeight, vw = window.innerWidth;
+    const cands = [...document.querySelectorAll("*")].filter((e) => {
+      if (!rolavel(e)) return false;
+      const r = e.getBoundingClientRect();
+      return r.bottom > 0 && r.top < vh && r.right > 0 && r.left < vw;
+    });
+    cands.sort((a, b) => b.clientHeight * b.clientWidth - a.clientHeight * a.clientWidth);
+    alvo = cands[0] || null;
+  }
+  if (!alvo) { window.scrollBy({ top: passo, behavior: "instant" }); return "rolei a página para " + dir + " (não achei painel rolável)"; }
+  alvo.scrollBy({ top: passo, behavior: "instant" });
+  return "rolei o painel " + (alvo.id ? "#" + alvo.id : alvo.tagName.toLowerCase()) + " para " + dir;
 };
 // rola até o elemento mais específico que contém um texto (ex.: "comentários"),
 // preferindo uma ocorrência que ainda NÃO está visível na tela.
@@ -659,10 +678,23 @@ chrome.debugger.onDetach.addListener(({ tabId }) => {
   anexados.delete(tabId);
 });
 
-async function cliqueReal(tabId, x, y) {
+async function cliqueReal(tabId, x, y, contagem = 1) {
+  await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  for (let k = 1; k <= contagem; k++) {
+    await cdp(tabId, "Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: k });
+    await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: k });
+  }
+}
+
+// Arrasta do centro do elemento até (dx, dy) pixels de distância, em passos, com o botão apertado.
+async function arrastoReal(tabId, x, y, dx, dy) {
+  const passos = 10;
   await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
   await cdp(tabId, "Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
-  await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+  for (let k = 1; k <= passos; k++) {
+    await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x: x + (dx * k) / passos, y: y + (dy * k) / passos, button: "left", buttons: 1 });
+  }
+  await cdp(tabId, "Input.dispatchMouseEvent", { type: "mouseReleased", x: x + dx, y: y + dy, button: "left", clickCount: 1 });
 }
 
 const TECLAS_REAIS = {
@@ -807,12 +839,19 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
             throw new Error((alvo?.erro || "o elemento mudou") + ". Refiz o mapa da página; use os novos índices:\n" + String(novoMapa).slice(0, 4000));
           }
           if (!alvo?.ok) throw new Error(alvo?.erro || "informe o índice [N] ou o nome visível do elemento");
+          // depois de rolar até o alvo, a página pode redesenhar (lista virtual): resolve de novo
+          await sleep(250);
+          const deNovo = args.nome
+            ? await exec(tab.id, alvoNomeFn, [String(args.papel || ""), String(args.nome)]).catch(() => null)
+            : await exec(tab.id, alvoFn, [args.i]).catch(() => null);
+          if (!deNovo?.ok) throw new Error("o alvo sumiu ao rolar até ele (a página redesenhou): " + (deNovo?.erro || "sem detalhe") + ". Faça snapshot de novo");
+          alvo = deNovo;
           await guardaAds(tab, "clicar", alvo.nome || (args.i != null ? await rotuloDe(tab.id, args.i) : ""), args.texto);
           await mostrarSeta(tab.id, alvo.x, alvo.y, "clicando", msg.agente);
           const antes = (await chrome.tabs.get(tab.id)).url;
           const foto0 = await exec(tab.id, fotoFn).catch(() => null);
           let real = true;
-          try { await cliqueReal(tab.id, alvo.x, alvo.y); }
+          try { await cliqueReal(tab.id, alvo.x, alvo.y, args.duplo ? 2 : 1); }
           catch {
             real = false;
             if (args.i !== undefined && args.i !== null) await exec(tab.id, clickFn, [args.i]);
@@ -821,7 +860,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           await waitLoad(tab.id, 6000);
           const fim = await esperarEstavel(tab.id, limiteDeEspera(tab.url));
           const depois = (await chrome.tabs.get(tab.id)).url;
-          out = "cliquei em " + (args.i !== undefined && args.i !== null ? "[" + args.i + "]" : "\"" + (alvo.nome || args.nome) + "\"") + (real ? "" : " (modo simulado)")
+          out = "cliquei em " + (args.i !== undefined && args.i !== null ? "[" + args.i + "]" : "\"" + (alvo.nome || args.nome) + "\"") + (args.duplo ? " (duplo clique)" : "") + (real ? "" : " (modo simulado)")
             + (alvo.desabilitado ? " — atenção: o elemento estava desabilitado" : "")
             + (alvo.coberto ? " — atenção: havia outro elemento por cima (" + alvo.coberto + "); confira o resultado" : "")
             + (alvo.ambiguo ? " — atenção: há mais de um elemento com o nome \"" + args.nome + "\"; confira qual foi clicado" : "")
@@ -899,7 +938,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           const depois = (await chrome.tabs.get(tab.id)).url;
           out = depois !== antes ? "voltei para " + depois : "não há página anterior nesta aba";
         } else if (tool === "rolar") {
-          out = await exec(tab.id, scrollFn, [args.dir || "baixo"]);
+          out = await exec(tab.id, scrollFn, [args.dir || "baixo", Number.isInteger(args.i) ? args.i : null]);
+          await sleep(350); // deixa listas virtualizadas redesenharem após o scroll
           await invalidateSnapshot(tab.id, tab.url);
         }
         else if (tool === "rolar_ate") {
@@ -923,7 +963,27 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
             : await exec(tab.id, readFn, [args.offset | 0]);
         }
         else if (tool === "links") out = await exec(tab.id, linksFn);
-        else if (tool === "hover") { out = await exec(tab.id, hoverFn, [args.i]); await sleep(400); }
+        else if (tool === "hover") {
+          const alvo = await exec(tab.id, alvoFn, [args.i]);
+          if (!alvo?.ok) throw new Error(alvo?.erro || "elemento não encontrado para hover");
+          let real = true;
+          try { await cdp(tab.id, "Input.dispatchMouseEvent", { type: "mouseMoved", x: alvo.x, y: alvo.y }); }
+          catch { real = false; }
+          out = await exec(tab.id, hoverFn, [args.i]);
+          out += real ? " (hover real)" : " (modo simulado)";
+          await sleep(400);
+        }
+        else if (tool === "arrastar") {
+          const alvo = await exec(tab.id, alvoFn, [args.i]);
+          if (!alvo?.ok) throw new Error(alvo?.erro || "elemento não encontrado para arrastar");
+          const dx = Math.round(+args.dx || 0), dy = Math.round(+args.dy || 0);
+          if (!dx && !dy) throw new Error("informe dx e/ou dy (pixels) para arrastar");
+          await mostrarSeta(tab.id, alvo.x, alvo.y, "arrastando", msg.agente);
+          await arrastoReal(tab.id, alvo.x, alvo.y, dx, dy);
+          await sleep(300);
+          await invalidateSnapshot(tab.id, tab.url);
+          out = "arrastei [" + args.i + "] em " + dx + "," + dy + "px";
+        }
         else if (tool === "limpar") out = await exec(tab.id, clearFn, [args.i]);
         else if (tool === "clicar_texto") {
           await guardaAds(tab, "clicar_texto", String(args.texto ?? ""), String(args.texto ?? ""));
@@ -956,7 +1016,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           out = await exec(tab.id, aguardaCarregamentoFn, []);
         } else if (tool === "snapshot_segmentado") {
           out = await exec(tab.id, segmentaSnapshotFn, []);
-        } else out = "ferramenta desconhecida: " + tool;
+        } else throw new Error("ferramenta desconhecida: " + tool);
       }
       sendResponse({ ok: true, out });
     } catch (e) {
