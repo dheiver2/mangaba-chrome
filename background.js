@@ -298,11 +298,6 @@ const marcarFn = (i, valor) => {
   if (el.checked !== querer) el.click(); // click dispara os eventos que frameworks esperam
   return (querer ? "marquei" : "desmarquei") + " [" + i + "]";
 };
-const flashFn = (el) => {
-  const o = el.style.outline;
-  el.style.outline = "3px solid #F0781E";
-  setTimeout(() => (el.style.outline = o), 700);
-};
 // Localiza o elemento [i] para uma ação "de verdade": rola até ele e devolve o centro em
 // coordenadas da janela principal (somando os iframes), avisando se está coberto ou desabilitado.
 // Upload sem caminho de disco: monta um File a partir de base64 e dispara input/change.

@@ -21,9 +21,7 @@ files=(
   "sidepanel.js"
   "sidepanel.css"
   "background.js"
-  "mcp.js"
   "db.js"
-  "offline.js"
   "icons/icon16.png"
   "icons/icon48.png"
   "icons/icon128.png"
@@ -79,9 +77,7 @@ if command -v node &> /dev/null; then
   js_files=(
     "sidepanel.js"
     "background.js"
-    "mcp.js"
     "db.js"
-    "offline.js"
   )
 
   for jsfile in "${js_files[@]}"; do
@@ -157,7 +153,7 @@ echo ""
 echo "📋 TESTE 6: Tamanho dos arquivos?"
 
 total_size=0
-for file in sidepanel.js background.js mcp.js db.js offline.js; do
+for file in sidepanel.js background.js db.js; do
   if [ -f "$file" ]; then
     size=$(wc -l < "$file")
     total_size=$((total_size + size))
@@ -198,7 +194,6 @@ test_files=(
   "TEST_LOGIN.md"
   "TEST_MANUAL.md"
   "TESTE_COMPLETO.md"
-  "TEST_LOCAL.js"
 )
 
 for tfile in "${test_files[@]}"; do
