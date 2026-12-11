@@ -36,7 +36,5 @@ To use it over cloudflared, change the URL in settings (⚙︎).
 |---|---|
 | `manifest.json` | MV3: side panel, scripting, storage |
 | `background.js` | Service worker: extracts the active tab's text and runs the agent's tools |
-| `mcp.js` | MCP client over HTTP (JSON-RPC 2.0): connects, lists, and calls external tools |
 | `sidepanel.html/css/js` | Agent UI, settings, and streaming |
-| `offline.js` | Offline mode: WebLLM engine + native tool-calling agent loop |
 | `icons/` | Official mangaba.ai fruit mark (`mark.png`) + 16/48/128 PNG icons |

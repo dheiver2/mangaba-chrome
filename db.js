@@ -8,7 +8,6 @@ const STORE_AGENT = "agent_history";
 const STORE_MEMORY = "memory";
 const MAX_HISTORY = 1000; // mensagens guardadas no total, somando todas as conversas
 const HISTORY_TTL = 30 * 24 * 60 * 60 * 1000; // 30 dias
-const MAX_MEMORIES = 50; // fatos de longo prazo: poucos e úteis, sem TTL (persistem até o usuário apagar)
 
 let db = null;
 
@@ -71,26 +70,6 @@ async function addChatMessage(role, content, conversa = CONVERSA_GERAL) {
   });
 }
 
-async function addAgentResult(task, result) {
-  await initDB();
-  const tx = db.transaction([STORE_AGENT], "readwrite");
-  const store = tx.objectStore(STORE_AGENT);
-
-  const record = {
-    id: Date.now() + "_" + Math.random().toString(36).slice(2),
-    task,
-    result: String(result).slice(0, 1000),
-    ts: Date.now()
-  };
-
-  return new Promise((resolve, reject) => {
-    const req = store.add(record);
-    req.onerror = () => reject(req.error);
-    req.onsuccess = () => resolve(record);
-    cleanupOldRecords();
-  });
-}
-
 // Conversas: cada mensagem guarda o id da conversa. Mensagens antigas (sem id) caem em "geral".
 const CONVERSA_GERAL = "geral";
 
@@ -133,26 +112,6 @@ async function apagarConversa(conversa) {
   const store = tx.objectStore(STORE_CHAT);
   for (const m of msgs) if ((m.conversa || CONVERSA_GERAL) === conversa) store.delete(m.id);
   return new Promise((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error); });
-}
-
-async function getAgentHistory() {
-  await initDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_AGENT], "readonly");
-    const store = tx.objectStore(STORE_AGENT);
-    const index = store.index("ts");
-
-    const req = index.getAll();
-    req.onerror = () => reject(req.error);
-    req.onsuccess = () => {
-      const records = req.result || [];
-      // Retornar últimas 5 tarefas
-      resolve(records.slice(-5).map(r => ({
-        task: r.task.slice(0, 100),
-        result: r.result.slice(0, 200)
-      })));
-    };
-  });
 }
 
 async function clearHistory() {
@@ -207,58 +166,6 @@ async function cleanupOldRecords() {
       }
     };
   }
-}
-
-// ---- Memória de longo prazo (fatos entre tarefas diferentes) ----
-
-async function rememberFact(key, value) {
-  await initDB();
-  const tx = db.transaction([STORE_MEMORY], "readwrite");
-  const store = tx.objectStore(STORE_MEMORY);
-  const record = { key: String(key).slice(0, 80), value: String(value).slice(0, 500), ts: Date.now() };
-
-  return new Promise((resolve, reject) => {
-    const req = store.put(record); // put = upsert: atualiza se a chave já existir
-    req.onerror = () => reject(req.error);
-    req.onsuccess = () => resolve(record);
-    tx.oncomplete = () => cleanupOldMemories();
-  });
-}
-
-async function forgetFact(key) {
-  await initDB();
-  const tx = db.transaction([STORE_MEMORY], "readwrite");
-  return new Promise((resolve, reject) => {
-    const req = tx.objectStore(STORE_MEMORY).delete(String(key).slice(0, 80));
-    req.onerror = () => reject(req.error);
-    req.onsuccess = () => resolve();
-  });
-}
-
-async function getMemories() {
-  await initDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_MEMORY], "readonly");
-    const req = tx.objectStore(STORE_MEMORY).getAll();
-    req.onerror = () => reject(req.error);
-    req.onsuccess = () => resolve((req.result || []).sort((a, b) => b.ts - a.ts));
-  });
-}
-
-async function cleanupOldMemories() {
-  if (!db) return;
-  const tx = db.transaction([STORE_MEMORY], "readwrite");
-  const store = tx.objectStore(STORE_MEMORY);
-  const req = store.count();
-  req.onsuccess = () => {
-    if (req.result <= MAX_MEMORIES) return;
-    const index = store.index("ts");
-    const allReq = index.getAll();
-    allReq.onsuccess = () => {
-      const excesso = allReq.result.length - MAX_MEMORIES;
-      for (const record of allReq.result.slice(0, excesso)) store.delete(record.key); // remove os mais antigos
-    };
-  };
 }
 
 // Leitura e escrita em lote de registros brutos (usadas pela sincronização com a conta)
