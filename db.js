@@ -8,7 +8,6 @@ const STORE_AGENT = "agent_history";
 const STORE_MEMORY = "memory";
 const MAX_HISTORY = 1000; // mensagens guardadas no total, somando todas as conversas
 const HISTORY_TTL = 30 * 24 * 60 * 60 * 1000; // 30 dias
-const MAX_MEMORIES = 50; // fatos de longo prazo: poucos e úteis, sem TTL (persistem até o usuário apagar)
 
 let db = null;
 
@@ -168,8 +167,6 @@ async function cleanupOldRecords() {
     };
   }
 }
-
-// ---- Memória de longo prazo (fatos entre tarefas diferentes) ----
 
 // Leitura e escrita em lote de registros brutos (usadas pela sincronização com a conta)
 async function listStore(name) {
