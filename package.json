@@ -12,7 +12,8 @@
     "test:sites": "bash build.sh dev && node tests/integracao-sites.mjs",
     "test:jornada": "bash build.sh dev && node tests/jornada-acesso.mjs",
     "test:avancados": "bash build.sh dev && node tests/avancados.mjs",
-    "test:canva": "bash build.sh dev && node tests/canva-simulado.mjs"
+    "test:canva": "bash build.sh dev && node tests/canva-simulado.mjs",
+    "test:canvas": "bash build.sh dev && node tests/canvas-avancado.mjs"
   },
   "devDependencies": {
     "terser": "^5.24.0",
