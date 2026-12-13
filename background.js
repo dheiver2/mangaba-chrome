@@ -5,6 +5,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ---- CACHE DE SNAPSHOTS (60s TTL, multi-tab com session) ----
 const SNAPSHOT_CACHE = {};
 const SNAPSHOT_TTL = 60000; // 60s (configurável)
+// ferramentas que só leem a página: não invalidam o mapa guardado
+const LEITURA_SEM_EFEITO = new Set(["snapshot", "snapshot_segmentado", "ler", "ler_varias", "links", "listar_abas", "olhar", "esperar", "esperar_por", "aguarda_carregamento", "detectar_paginacao", "segmentar"]);
 
 // Obter session hash da página (localStorage ou meta tag)
 const getSessionHash = async (tabId) => {
@@ -133,7 +135,7 @@ const snapshotFn = () => {
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0;
   };
-  const SEL = 'a[href],button,input,select,textarea,[role="button"],[role="link"],[role="textbox"],[contenteditable="true"]';
+  const SEL = 'a[href],button,input,select,textarea,canvas[aria-label],[role="button"],[role="link"],[role="textbox"],[contenteditable="true"]';
   const cands = [];
   let varridos = 0;
   // Limites expandidos para sites densos (planilhas, tabelas, formulários grandes)
@@ -704,8 +706,11 @@ async function teclaReal(tabId, tecla) {
 }
 
 // Tecla com modificadores (ctrl=2, meta=4), ex.: ir ao fim do documento.
+// Atalhos de edição (ctrl/cmd + letra) precisam do comando nativo para funcionar via CDP.
+const COMANDOS_EDICAO = { a: "selectAll", c: "copy", x: "cut", v: "paste", z: "undo", y: "redo", b: "toggleBold", i: "toggleItalic", u: "toggleUnderline" };
 async function teclaComModificador(tabId, tecla, codigo, modificadores) {
   const base = { key: tecla, code: tecla, windowsVirtualKeyCode: codigo, nativeVirtualKeyCode: codigo, modifiers: modificadores };
+  if ((modificadores & 6) && COMANDOS_EDICAO[tecla]) base.commands = [COMANDOS_EDICAO[tecla]];
   await cdp(tabId, "Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
   await cdp(tabId, "Input.dispatchKeyEvent", { type: "keyUp", ...base });
 }
@@ -919,6 +924,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
             const foco = await exec(tab.id, focoFn, [args.i, false]);
             if (!foco.ok) throw new Error(foco.erro);
           }
+          const partes = tecla.split("+");
+          const base = partes.pop();
+          const mods = partes.reduce((m, p) => m | ({ alt: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, shift: 8 }[p.toLowerCase()] || 0), 0);
+          if (mods) {
+            // com modificador: ex. "ctrl+b", "cmd+z" (cmd = meta)
+            const cod = base.length === 1 ? base.toUpperCase().charCodeAt(0) : (TECLAS_REAIS[base]?.[0] || 0);
+            try { await teclaComModificador(tab.id, base.length === 1 ? base.toLowerCase() : base, cod, mods); out = "pressionei " + tecla; }
+            catch (e) { throw new Error("não consegui pressionar " + tecla + ": " + e.message); }
+          } else
           try { await teclaReal(tab.id, tecla); out = "pressionei " + tecla; }
           catch { out = await exec(tab.id, keyFn, [args.i, tecla]) + " (modo simulado)"; }
           await sleep(800); await waitLoad(tab.id, 6000);
@@ -968,6 +982,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           out += real ? " (hover real)" : " (modo simulado)";
           await sleep(400);
         }
+        else if (tool === "clicar_xy") {
+          const x = Math.round(+args.x), y = Math.round(+args.y);
+          if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error("informe x e y (pixels da janela)");
+          await mostrarSeta(tab.id, x, y, "clicando", msg.agente);
+          await cliqueReal(tab.id, x, y, 1);
+          await esperarEstavel(tab.id, limiteDeEspera(tab.url));
+          out = "cliquei no ponto " + x + "," + y + " (coordenada; confira com olhar ou snapshot)";
+        }
         else if (tool === "arrastar") {
           const alvo = await exec(tab.id, alvoFn, [args.i]);
           if (!alvo?.ok) throw new Error(alvo?.erro || "elemento não encontrado para arrastar");
@@ -1012,6 +1034,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         } else if (tool === "snapshot_segmentado") {
           out = await exec(tab.id, segmentaSnapshotFn, []);
         } else throw new Error("ferramenta desconhecida: " + tool);
+        // ação que pode mudar a página invalida o mapa guardado: o próximo snapshot é novo
+        if (!LEITURA_SEM_EFEITO.has(tool)) await invalidateSnapshot(tab.id, tab.url).catch(() => {});
       }
       sendResponse({ ok: true, out });
     } catch (e) {

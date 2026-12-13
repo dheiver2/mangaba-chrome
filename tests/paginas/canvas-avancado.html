@@ -1,0 +1,97 @@
+<!doctype html><html lang="pt-br"><head><meta charset="utf-8"><title>canvas-avancado</title>
+<style>
+body{font-family:sans-serif;margin:16px;max-width:900px}
+canvas{border:1px solid #444;display:block;margin-bottom:16px}
+#doc{border:1px solid #888;min-height:48px;padding:8px;margin-bottom:16px}
+#caixa{position:relative;width:200px;height:100px;border:1px solid #333;margin-bottom:16px;box-sizing:border-box}
+#alca{position:absolute;right:-6px;bottom:-6px;width:12px;height:12px;background:#2060ff;cursor:nwse-resize}
+.menu{display:none;border:1px solid #000;background:#fff;width:160px}
+.menu.aberto{display:block}
+.sub{display:none;position:absolute;left:100%;top:0;border:1px solid #000;background:#fff}
+.item{position:relative;padding:6px;cursor:pointer}
+.item:hover{background:#eee}
+.item.exp:hover .sub{display:block}
+#status{position:fixed;bottom:0;right:0;background:#222;color:#fff;padding:6px 10px;font-size:13px}
+</style></head>
+<body>
+<h3>Canvas de desenho</h3>
+<canvas id="cv" width="400" height="200" aria-label="Área de desenho"></canvas>
+
+<h3>Documento editável</h3>
+<div id="doc" contenteditable="true" aria-label="Documento">Olá mundo</div>
+
+<h3>Cartão redimensionável</h3>
+<div id="caixa" aria-label="Cartão"><div id="alca" role="button" aria-label="Redimensionar"></div></div>
+
+<h3>Menu com submenu</h3>
+<button id="btnArq">Arquivo</button>
+<div id="menu" class="menu" role="menu">
+  <div class="item exp" role="menuitem" aria-label="Exportar">Exportar ▸
+    <div class="sub">
+      <div class="item" role="menuitem" aria-label="PDF" id="pdf">PDF</div>
+      <div class="item" role="menuitem" aria-label="PNG" id="png">PNG</div>
+    </div>
+  </div>
+  <div class="item" role="menuitem" aria-label="Sair">Sair</div>
+</div>
+
+<div id="status">pronto</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const status = (t) => { $("status").textContent = t; };
+const ctx = $("cv").getContext("2d");
+const retangulos = [
+  { cor: "vermelho", x: 20, y: 20, w: 100, h: 60, fill: "#d33" },
+  { cor: "verde", x: 150, y: 20, w: 100, h: 60, fill: "#3a3" },
+  { cor: "azul", x: 280, y: 20, w: 100, h: 60, fill: "#33d" },
+];
+function desenhar() {
+  ctx.clearRect(0, 0, 400, 200);
+  for (const r of retangulos) { ctx.fillStyle = r.fill; ctx.fillRect(r.x, r.y, r.w, r.h); }
+}
+desenhar();
+// hit test no canvas: o agente clica em coordenadas, sem elementos no DOM
+$("cv").addEventListener("click", (ev) => {
+  const rect = $("cv").getBoundingClientRect();
+  const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
+  const hit = retangulos.find((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
+  status(hit ? "Canvas: " + hit.cor : "Canvas: vazio");
+});
+
+// negrito com ctrl+b no texto selecionado; ctrl+z desfaz a última alteração do documento
+const historico = [];
+let ultimoTexto = $("doc").innerHTML;
+$("doc").addEventListener("input", () => { historico.push(ultimoTexto); ultimoTexto = $("doc").innerHTML; });
+document.addEventListener("keydown", (ev) => {
+  if (!(ev.ctrlKey || ev.metaKey)) {
+    if (ev.key === "Escape") { $("menu").classList.remove("aberto"); status("menu fechado"); }
+    return;
+  }
+  const k = ev.key.toLowerCase();
+  if (k === "b") {
+    ev.preventDefault();
+    document.execCommand("bold");
+    status("Negrito aplicado");
+  }
+  if (k === "z") {
+    ev.preventDefault();
+    if (historico.length) { $("doc").innerHTML = historico.pop(); ultimoTexto = $("doc").innerHTML; status("Desfeito"); }
+    else status("nada para desfazer");
+  }
+});
+
+// alça de redimensionar: arrastar muda a largura do cartão
+let arrasto = null;
+$("alca").addEventListener("pointerdown", (ev) => { arrasto = { x: ev.clientX, w: $("caixa").offsetWidth }; });
+document.addEventListener("pointermove", (ev) => {
+  if (!arrasto) return;
+  $("caixa").style.width = Math.max(80, arrasto.w + (ev.clientX - arrasto.x)) + "px";
+});
+document.addEventListener("pointerup", () => { if (arrasto) status("Largura: " + $("caixa").offsetWidth); arrasto = null; });
+
+// menu: Arquivo abre; Exportar mostra submenu no hover; PDF/PNG exportam
+$("btnArq").addEventListener("click", () => { $("menu").classList.toggle("aberto"); });
+$("pdf").addEventListener("click", (ev) => { ev.stopPropagation(); status("Exportado PDF"); $("menu").classList.remove("aberto"); });
+$("png").addEventListener("click", (ev) => { ev.stopPropagation(); status("Exportado PNG"); $("menu").classList.remove("aberto"); });
+</script>
+</body></html>
