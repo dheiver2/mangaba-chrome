@@ -8,11 +8,13 @@
 <body>
 <header>
   <div class="logo"><img src="icons/mark.png" alt="mangaba.ai"> <span>mangaba<b>.ai</b></span></div>
-  <button id="btnConversas" title="Conversations">☰</button>
-  <button id="btnSettings" class="hidden" title="Settings">⚙</button>
+  <div class="acoes-topo">
+    <button id="btnConversas" class="icone" type="button" title="Conversations" aria-label="Conversations"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg></button>
+    <button id="btnSettings" class="icone hidden" type="button" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="2" fill="none"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"/></svg></button>
+  </div>
 </header>
 <nav id="conversas" class="hidden">
-  <button id="btnNovaConversa" class="btn-nova" type="button">+ New chat</button>
+  <button id="btnNovaConversa" class="btn-nova" type="button"><span aria-hidden="true">+</span> New chat</button>
   <ul id="listaConversas"></ul>
 </nav>
 
@@ -53,11 +55,11 @@
   <button id="btnSairChave" class="tela-link" type="button">Sign in with another account</button>
 </section>
 
-<div id="pauseLogin" style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: none; align-items: center; justify-content: center; z-index: 9999;">
-  <div style="background: white; border-radius: 8px; padding: 24px; max-width: 400px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);">
-    <h2 style="margin: 0 0 16px 0; color: #333;">🔐 Login required</h2>
-    <p style="margin: 0 0 20px 0; color: #666; line-height: 1.5;">Complete the login or 2-step verification in the browser, then click OK to continue.</p>
-    <button id="btnLoginOK" style="background: #E94A12; color: white; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; font-size: 14px; font-weight: bold;" type="button">✓ Done, continue</button>
+<div id="pauseLogin" class="modal-fundo" role="dialog" aria-modal="true" aria-labelledby="pauseTitulo">
+  <div class="modal">
+    <h2 id="pauseTitulo">Login required</h2>
+    <p>Complete the login or 2-step verification in the browser, then click Continue.</p>
+    <button id="btnLoginOK" class="tela-btn" type="button">Done, continue</button>
   </div>
 </div>
 
@@ -66,8 +68,8 @@
     <h3>Account</h3>
     <div id="contaStatus" class="cfg-ajuda"></div>
     <div class="cfg-linha">
-      <button id="btnTrocarChave" type="button">Change Router key</button>
-      <button id="btnSair" type="button">Sign out</button>
+      <button id="btnTrocarChave" class="btn-sec" type="button">Change Router key</button>
+      <button id="btnSair" class="btn-sec" type="button">Sign out</button>
     </div>
     <details>
       <summary class="cfg-ajuda">Delete account</summary>
@@ -96,8 +98,8 @@
       <div class="cfg-ajuda">Read-only just observes the page. Actions also click, type and navigate.</div>
       <select id="mcpEscopo"><option value="leitura">Read-only</option><option value="acoes">Page actions</option></select>
       <div class="cfg-linha">
-        <button id="btnGerarToken" type="button">Generate token</button>
-        <button id="btnRevogarToken" type="button">Revoke</button>
+        <button id="btnGerarToken" class="btn-sec" type="button">Generate token</button>
+        <button id="btnRevogarToken" class="btn-sec" type="button">Revoke</button>
       </div>
       <pre id="mcpSaida" class="cfg-saida"></pre>
     </section>
@@ -115,11 +117,11 @@
 
 <footer id="rodapeChat" class="hidden">
   <div class="ctxrow">
-    <label class="ctx" title="The text of the open tab is sent with each request"><input type="checkbox" id="ctxPagina" checked> 📄 Read the open page</label>
+    <label class="ctx" title="The text of the open tab is sent with each request"><input type="checkbox" id="ctxPagina" checked> Read the open page</label>
   </div>
   <div class="inputrow">
-    <textarea id="input" rows="2" placeholder="Ask for a task..."></textarea>
-    <button id="btnSend">↑</button>
+    <textarea id="input" rows="2" placeholder="Ask for a task..." aria-label="Task for the agent"></textarea>
+    <button id="btnSend" type="button" title="Send" aria-label="Send"></button>
   </div>
   <div class="hint">Agent mode: Mangaba controls the browser to complete the task.</div>
 </footer>

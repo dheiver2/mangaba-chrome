@@ -1,7 +1,11 @@
+// ícones do botão de enviar/parar (SVG, mesmo traço dos ícones do topo)
+const ICONE_ENVIAR = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICONE_PARAR = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>';
 const $ = (id) => document.getElementById(id);
 const chat = $("chat");
 const input = $("input");
 const btnSend = $("btnSend");
+btnSend.innerHTML = ICONE_ENVIAR;
 const agentHistory = []; // modo agente {task, resposta}
 let conversaAtual = "geral"; // id da conversa aberta no painel (ver db.js)
 const novaConversaId = () => "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -66,7 +70,7 @@ async function renderConversas() {
   const ul = $("listaConversas");
   ul.innerHTML = "";
   let lista = await listarConversas();
-  if (!lista.some((c) => c.id === conversaAtual)) lista = [{ id: conversaAtual, titulo: "Nova conversa" }, ...lista];
+  if (!lista.some((c) => c.id === conversaAtual)) lista = [{ id: conversaAtual, titulo: "New chat" }, ...lista];
   for (const c of lista) {
     const li = document.createElement("li");
     if (c.id === conversaAtual) li.classList.add("ativa");
@@ -75,7 +79,7 @@ async function renderConversas() {
     titulo.textContent = c.titulo;
     const apagar = document.createElement("button");
     apagar.className = "conv-apagar";
-    apagar.title = "Delete conversation";
+    apagar.title = apagar.ariaLabel = "Delete conversation";
     apagar.textContent = "×";
     li.append(titulo, apagar);
     li.onclick = () => abrirConversa(c.id);
@@ -203,7 +207,7 @@ function addMsg(cls, text) {
     const av = document.createElement("img");
     av.className = "avatar"; av.src = "icons/mark.png"; av.alt = "";
     const btn = document.createElement("button");
-    btn.className = "copybtn"; btn.title = "Copy"; btn.textContent = "⧉";
+    btn.className = "copybtn"; btn.title = btn.ariaLabel = "Copy"; btn.textContent = "⧉";
     btn.onclick = () => {
       navigator.clipboard.writeText(div.dataset.raw || div.textContent);
       btn.textContent = "✓"; setTimeout(() => (btn.textContent = "⧉"), 1200);
@@ -288,8 +292,8 @@ let agentRun = null; // {cancel, waiting}
   // para atualizar status visual em retry
 
 function setStop(on) {
-  btnSend.textContent = on ? "■" : "↑";
-  btnSend.title = on ? "Stop task" : "Send";
+  btnSend.innerHTML = on ? ICONE_PARAR : ICONE_ENVIAR;
+  btnSend.title = btnSend.ariaLabel = on ? "Stop task" : "Send";
   btnSend.classList.toggle("stop", on);
 }
 

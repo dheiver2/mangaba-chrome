@@ -102,7 +102,7 @@ async function listarConversas() {
     c.ts = Math.max(c.ts, m.ts);
     porId.set(id, c);
   }
-  return [...porId.values()].map((c) => ({ ...c, titulo: c.titulo || "Nova conversa" })).sort((a, b) => b.ts - a.ts);
+  return [...porId.values()].map((c) => ({ ...c, titulo: c.titulo || "New chat" })).sort((a, b) => b.ts - a.ts);
 }
 
 async function apagarConversa(conversa) {
