@@ -11,12 +11,12 @@ const LEITURA_SEM_EFEITO = new Set(["snapshot", "snapshot_segmentado", "ler", "l
 // Obter session hash da página (localStorage ou meta tag)
 const getSessionHash = async (tabId) => {
   try {
-    return await exec(tabId, () => {
+    return await Promise.race([new Promise((r) => setTimeout(() => r("nosession"), 1500)), exec(tabId, () => {
       const stored = localStorage.getItem("__auth_token") || localStorage.getItem("session") || "";
       const meta = document.querySelector('meta[name="csrf-token"]')?.content || "";
       const hash = (stored + meta).substring(0, 20);
       return hash || "nosession";
-    }).catch(() => "nosession");
+    }).catch(() => "nosession")]);
   } catch { return "nosession"; }
 };
 
@@ -34,9 +34,10 @@ const getCachedSnapshot = async (tabId, url) => {
   return null;
 };
 
-const invalidateSnapshot = async (tabId, url) => {
-  const sessionId = await getSessionHash(tabId);
-  delete SNAPSHOT_CACHE[`${tabId}:${url}:${sessionId}`];
+// apaga todo mapa guardado da aba, sem rodar nada na página: com um aviso "Sair do site?"
+// aberto, qualquer script na aba fica parado e o agente travava aqui
+const invalidateSnapshot = async (tabId) => {
+  for (const k of Object.keys(SNAPSHOT_CACHE)) if (k.startsWith(`${tabId}:`)) delete SNAPSHOT_CACHE[k];
 };
 
 // windowId vem do side panel que enviou a mensagem (ele sabe em qual janela está,
@@ -543,25 +544,32 @@ const scrollFn = (dir, i) => {
 const scrollToTextFn = (texto) => {
   const alvo = String(texto).toLowerCase().trim();
   if (!alvo) return "texto vazio";
-  const especifico = (el) => {
-    let cur = el;
-    outer: while (true) {
-      for (const ch of cur.children) {
-        if ((ch.innerText || "").toLowerCase().includes(alvo)) { cur = ch; continue outer; }
-      }
-      break;
-    }
-    return cur;
-  };
+  const textoDe = (el) => (el.textContent || el.getAttribute?.("aria-label") || "").toLowerCase();
+  // só os elementos mais internos que contêm o texto (antes, os ancestores enchiam a lista e
+  // a primeira ocorrência — muitas vezes o índice no topo — sempre vencia)
   const achados = [];
-  for (const el of document.querySelectorAll("body *")) {
-    const t = (el.innerText || el.getAttribute("aria-label") || "").toLowerCase();
-    if (t.includes(alvo)) { achados.push(especifico(el)); if (achados.length > 40) break; }
+  for (const el of document.body.querySelectorAll("*")) {
+    if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(el.tagName)) continue;
+    if (!textoDe(el).includes(alvo)) continue;
+    if ([...el.children].some((ch) => textoDe(ch).includes(alvo))) continue;
+    if (!el.getClientRects().length) continue; // invisível
+    achados.push(el);
+    if (achados.length >= 200) break;
   }
   if (!achados.length) return `texto "${texto}" não encontrado na página`;
-  const foraDaTela = achados.find((el) => { const r = el.getBoundingClientRect(); return r.top < 0 || r.bottom > innerHeight; });
-  (foraDaTela || achados[0]).scrollIntoView({ block: "center", behavior: "instant" });
-  return `rolei até "${texto}"`;
+  const emNavegacao = (el) => !!el.closest("nav, [role=navigation], #toc, .toc, .vector-toc, aside");
+  const cabecalho = (el) => !!el.closest("h1, h2, h3, h4, h5, h6, [role=heading]");
+  const exato = (el) => textoDe(el).trim() === alvo;
+  const foraDaTela = (el) => { const r = el.getBoundingClientRect(); return r.top < 0 || r.bottom > innerHeight; };
+  // preferência: cabeçalho fora de menus > texto exato fora de menus > qualquer um fora de menus > o resto
+  const escolhido =
+    achados.find((el) => cabecalho(el) && !emNavegacao(el)) ||
+    achados.find((el) => exato(el) && !emNavegacao(el)) ||
+    achados.find((el) => !emNavegacao(el) && foraDaTela(el)) ||
+    achados.find((el) => !emNavegacao(el)) ||
+    achados.find(foraDaTela) || achados[0];
+  escolhido.scrollIntoView({ block: "center", behavior: "instant" });
+  return `rolei até "${texto}"` + (cabecalho(escolhido) ? " (cabeçalho)" : "");
 };
 const readFn = (offset) => {
   const t = document.body?.innerText || "";
@@ -649,10 +657,11 @@ async function waitLoad(tabId, ms = 10000) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
     try {
-      if ((await chrome.tabs.get(tabId)).status === "complete") return;
-    } catch { return; }
+      if ((await chrome.tabs.get(tabId)).status === "complete") return true;
+    } catch { return true; }
     await sleep(300);
   }
+  return false; // não terminou de carregar no prazo
 }
 
 // ---- entrada real (chrome.debugger) ----
@@ -937,8 +946,17 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           catch { out = await exec(tab.id, keyFn, [args.i, tecla]) + " (modo simulado)"; }
           await sleep(800); await waitLoad(tab.id, 6000);
         } else if (tool === "navegar") {
-          await chrome.tabs.update(tab.id, { url: args.url });
-          await sleep(500); await waitLoad(tab.id);
+          // Uma página com alterações não salvas abre o aviso "Sair do site?" e a navegação fica
+          // parada esperando o usuário; sem limite de tempo o agente travava aqui para sempre.
+          const foi = await Promise.race([
+            chrome.tabs.update(tab.id, { url: args.url }).then(() => true, () => true),
+            sleep(8000).then(() => false),
+          ]);
+          await sleep(500);
+          const carregou = await waitLoad(tab.id, foi ? 10000 : 2000);
+          if (!foi || !carregou) {
+            throw new Error("a navegação para " + args.url + " não terminou: a página provavelmente pediu confirmação para sair (alterações não salvas). Salve ou confirme a saída no navegador antes de tentar de novo");
+          }
           out = "naveguei para " + args.url;
         } else if (tool === "voltar") {
           const antes = tab.url;
