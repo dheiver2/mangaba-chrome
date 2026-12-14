@@ -990,6 +990,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           await esperarEstavel(tab.id, limiteDeEspera(tab.url));
           out = "cliquei no ponto " + x + "," + y + " (coordenada; confira com olhar ou snapshot)";
         }
+        else if (tool === "arrastar_xy") {
+          // arrasto livre entre dois pontos da janela (canvas, desenho): sem índice
+          const x1 = Math.round(+args.x1), y1 = Math.round(+args.y1), x2 = Math.round(+args.x2), y2 = Math.round(+args.y2);
+          if (![x1, y1, x2, y2].every(Number.isFinite)) throw new Error("informe x1, y1, x2, y2 (pixels da janela)");
+          await mostrarSeta(tab.id, x1, y1, "arrastando", msg.agente);
+          await arrastoReal(tab.id, x1, y1, x2 - x1, y2 - y1);
+          await sleep(300);
+          out = "arrastei de " + x1 + "," + y1 + " até " + x2 + "," + y2;
+        }
         else if (tool === "arrastar") {
           const alvo = await exec(tab.id, alvoFn, [args.i]);
           if (!alvo?.ok) throw new Error(alvo?.erro || "elemento não encontrado para arrastar");

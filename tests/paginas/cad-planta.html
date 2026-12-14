@@ -1,0 +1,76 @@
+<!doctype html><html lang="pt-br"><head><meta charset="utf-8"><title>cad-planta</title>
+<style>
+body{font-family:sans-serif;margin:12px}
+canvas{border:1px solid #444;display:block;cursor:crosshair}
+#cmd{width:260px;margin-top:8px}
+#status{position:fixed;bottom:0;right:0;background:#222;color:#fff;padding:6px 10px;font-size:13px}
+</style></head>
+<body>
+<canvas id="planta" width="600" height="360" aria-label="Área de desenho da planta"></canvas>
+<label>Comando <input id="cmd" aria-label="Linha de comando" placeholder="comprimento da parede"></label>
+<div id="info">paredes: 0</div>
+<div id="status">pronto</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const status = (t) => { $("status").textContent = t; };
+const cv = $("planta"), ctx = cv.getContext("2d");
+const paredes = [];          // {x1,y1,x2,y2}
+let inicio = null;           // primeiro ponto da parede em curso
+let arrasto = null;          // {x,y} enquanto o botão está apertado
+let ultimo = null;           // último ponto clicado, para comprimento pelo comando
+const pos = (ev) => { const r = cv.getBoundingClientRect(); return { x: Math.round(ev.clientX - r.left), y: Math.round(ev.clientY - r.top) }; };
+function desenhar() {
+  ctx.clearRect(0, 0, 600, 360);
+  ctx.strokeStyle = "#ccc"; ctx.lineWidth = 1;
+  for (let x = 0; x <= 600; x += 20) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 360); ctx.stroke(); }
+  for (let y = 0; y <= 360; y += 20) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(600, y); ctx.stroke(); }
+  ctx.strokeStyle = "#000"; ctx.lineWidth = 4;
+  for (const p of paredes) { ctx.beginPath(); ctx.moveTo(p.x1, p.y1); ctx.lineTo(p.x2, p.y2); ctx.stroke(); }
+}
+function atualizar() { $("info").textContent = "paredes: " + paredes.length; desenhar(); }
+// clique: primeiro ponto marca o início; o segundo fecha a parede
+cv.addEventListener("click", (ev) => {
+  if (Date.now() - fimArrasto < 300) return; // o clique que sobra de um arrasto não conta
+  const p = pos(ev);
+  if (!inicio) { inicio = p; status("início: " + p.x + "," + p.y); return; }
+  paredes.push({ x1: inicio.x, y1: inicio.y, x2: p.x, y2: p.y });
+  inicio = null; atualizar();
+  status("parede " + paredes.length + " criada");
+});
+// arrasto: pressionar e soltar em outro ponto cria a parede
+let fimArrasto = 0;
+cv.addEventListener("pointerdown", (ev) => { arrasto = pos(ev); });
+cv.addEventListener("pointerup", (ev) => {
+  if (!arrasto) return;
+  const p = pos(ev);
+  if (Math.hypot(p.x - arrasto.x, p.y - arrasto.y) > 10) {
+    paredes.push({ x1: arrasto.x, y1: arrasto.y, x2: p.x, y2: p.y });
+    atualizar();
+    status("parede arrastada " + paredes.length);
+    fimArrasto = Date.now();
+  }
+  arrasto = null;
+});
+// comando: Enter com um número cria uma parede desse comprimento a partir do último ponto
+$("cmd").addEventListener("keydown", (ev) => {
+  if (ev.key !== "Enter") return;
+  const n = Number($("cmd").value);
+  if (!n || n <= 0) return status("comprimento inválido");
+  const base = paredes.length ? paredes[paredes.length - 1] : { x2: 50, y2: 50 };
+  const fim = { x: base.x2 + n / 10, y: base.y2 };
+  paredes.push({ x1: base.x2, y1: base.y2, x2: fim.x, y2: fim.y });
+  $("cmd").value = "";
+  atualizar();
+  status("comprimento " + n + " aplicado");
+});
+// ctrl+z desfaz a última parede
+document.addEventListener("keydown", (ev) => {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z") {
+    ev.preventDefault();
+    if (paredes.length) { paredes.pop(); atualizar(); status("desfeito"); }
+    else status("nada para desfazer");
+  }
+});
+atualizar();
+</script>
+</body></html>
