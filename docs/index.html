@@ -17,11 +17,23 @@
 <meta name="twitter:description" content="AI assistant in your browser: chat about the open page and run agents that browse, research, fill in forms and work on social networks for you.">
 <meta name="twitter:image" content="https://dheiver2.github.io/mangaba-chrome/og.png">
 <link rel="icon" href="mark.png">
+<script>
+(function(){var t=null;try{t=localStorage.getItem("mangaba-theme")}catch(e){}
+document.documentElement.setAttribute("data-theme",t==="light"?"light":"dark");})();
+</script>
 <style>
-  :root{
-    --accent:#E94A12; --accent-ink:#C23A0A;
-    --paper:#FBF7F2; --surface:#FFFFFF; --ink:#1E1915; --muted:#6F625A;
-    --line:#E9DED3; --tint:#F6EDE4;
+  /* Paleta: Grafite (escuro, padrão) e Folha (claro); <html data-theme> definido pelo script no <head> */
+  :root,:root[data-theme="dark"]{
+    color-scheme:dark;
+    --accent:#F97518; --accent-hover:#C25B11; --on-accent:#1E0D01; --on-accent-hover:#FFFFFF; --accent-ink:#FDBA8C;
+    --paper:#171412; --surface:#1F1B18; --ink:#F5EFEA; --muted:#A89C92;
+    --line:#2E2823; --tint:color-mix(in srgb,#F97518 14%,#171412);
+  }
+  :root[data-theme="light"]{
+    color-scheme:light;
+    --accent:#1F6B45; --accent-hover:#17523A; --on-accent:#FFFFFF; --on-accent-hover:#FFFFFF; --accent-ink:#1F6B45;
+    --paper:#FFFFFF; --surface:#F5F7F3; --ink:#1B1F1A; --muted:#5E665C;
+    --line:#E2E6DE; --tint:#EEF2EA;
   }
   *{box-sizing:border-box;margin:0;padding:0}
   html{-webkit-text-size-adjust:100%}
@@ -39,6 +51,13 @@
   .brand span{color:var(--accent)}
   nav .link{font-size:14px;color:var(--muted);text-decoration:none}
   nav .link:hover{color:var(--ink)}
+  .nav-right{display:flex;align-items:center;gap:14px}
+  .theme-toggle{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+  .theme-toggle:hover{border-color:var(--accent)}
+  .theme-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .theme-toggle .i-sol{display:none}
+  :root[data-theme="light"] .theme-toggle .i-lua{display:none}
+  :root[data-theme="light"] .theme-toggle .i-sol{display:inline}
 
   /* Hero */
   .hero{padding:72px 0 96px;border-bottom:1px solid var(--line)}
@@ -53,8 +72,8 @@
     display:inline-flex;align-items:center;padding:14px 26px;border-radius:999px;
     font-weight:600;font-size:15px;text-decoration:none;transition:background .15s,color .15s,border-color .15s;
   }
-  .btn-primary{background:var(--accent);color:#fff}
-  .btn-primary:hover{background:var(--accent-ink)}
+  .btn-primary{background:var(--accent);color:var(--on-accent)}
+  .btn-primary:hover{background:var(--accent-hover);color:var(--on-accent-hover)}
   .btn-ghost{color:var(--ink);border:1px solid var(--line);background:var(--surface)}
   .btn-ghost:hover{border-color:var(--ink)}
   .meta{margin-top:28px;font-size:13px;color:var(--muted);letter-spacing:.02em}
@@ -118,14 +137,6 @@
     .btn{width:100%;justify-content:center}
   }
 
-  /* Modo escuro */
-  @media (prefers-color-scheme:dark){
-    :root{
-      --paper:#15110E; --surface:#1E1915; --ink:#F5EEE7; --muted:#A39588;
-      --line:#2E2620; --tint:#2A221C; --accent-ink:#FF7A4D;
-    }
-    .btn-primary{color:#fff}
-  }
 </style>
 </head>
 <body>
@@ -133,7 +144,10 @@
 <div class="wrap">
   <nav>
     <a class="brand" href="#"><img src="mark.png" alt="">Mangaba<span>.ai</span></a>
-    <a class="link" href="#instalar">Install</a>
+    <div class="nav-right">
+      <a class="link" href="#instalar">Install</a>
+      <button id="themeToggle" class="theme-toggle" type="button" title="Switch to light theme" aria-label="Switch to light theme"><svg class="i-sol" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="2" fill="none"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg><svg class="i-lua" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" stroke="currentColor" stroke-width="2" stroke-linejoin="round" fill="none"/></svg></button>
+    </div>
   </nav>
 
   <header class="hero">
@@ -254,5 +268,11 @@
   </div>
 </footer>
 
+<script>
+(function(){var r=document.documentElement,b=document.getElementById("themeToggle");
+function ap(t){r.setAttribute("data-theme",t);var x=t==="dark"?"Switch to light theme":"Switch to dark theme";b.title=x;b.setAttribute("aria-label",x);}
+ap(r.getAttribute("data-theme")||"dark");
+b.addEventListener("click",function(){var t=r.getAttribute("data-theme")==="dark"?"light":"dark";ap(t);try{localStorage.setItem("mangaba-theme",t)}catch(e){}});})();
+</script>
 </body>
 </html>
