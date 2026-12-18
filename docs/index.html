@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -19,17 +19,17 @@
 <link rel="icon" href="mark.png">
 <script>
 (function(){var t=null;try{t=localStorage.getItem("mangaba-theme")}catch(e){}
-document.documentElement.setAttribute("data-theme",t==="light"?"light":"dark");})();
+document.documentElement.setAttribute("data-theme",t==="dark"?"dark":"light");})();
 </script>
 <style>
-  /* Paleta: Grafite (escuro, padrão) e Folha (claro); <html data-theme> definido pelo script no <head> */
-  :root,:root[data-theme="dark"]{
+  /* Paleta: Grafite (escuro) e Folha (claro, padrão); <html data-theme> definido pelo script no <head> */
+  :root[data-theme="dark"]{
     color-scheme:dark;
     --accent:#F97518; --accent-hover:#C25B11; --on-accent:#1E0D01; --on-accent-hover:#FFFFFF; --accent-ink:#FDBA8C;
     --paper:#171412; --surface:#1F1B18; --ink:#F5EFEA; --muted:#A89C92;
     --line:#2E2823; --tint:color-mix(in srgb,#F97518 14%,#171412);
   }
-  :root[data-theme="light"]{
+  :root,:root[data-theme="light"]{
     color-scheme:light;
     --accent:#1F6B45; --accent-hover:#17523A; --on-accent:#FFFFFF; --on-accent-hover:#FFFFFF; --accent-ink:#1F6B45;
     --paper:#FFFFFF; --surface:#F5F7F3; --ink:#1B1F1A; --muted:#5E665C;
@@ -283,7 +283,7 @@ document.documentElement.setAttribute("data-theme",t==="light"?"light":"dark");}
 <script>
 (function(){var r=document.documentElement,b=document.getElementById("themeToggle");
 function ap(t){r.setAttribute("data-theme",t);var x=t==="dark"?"Switch to light theme":"Switch to dark theme";b.title=x;b.setAttribute("aria-label",x);}
-ap(r.getAttribute("data-theme")||"dark");
+ap(r.getAttribute("data-theme")||"light");
 b.addEventListener("click",function(){var t=r.getAttribute("data-theme")==="dark"?"light":"dark";ap(t);try{localStorage.setItem("mangaba-theme",t)}catch(e){}});})();
 </script>
 </body>
