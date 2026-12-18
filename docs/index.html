@@ -43,6 +43,7 @@ document.documentElement.setAttribute("data-theme",t==="light"?"light":"dark");}
   }
   a{color:var(--accent-ink)}
   .wrap{max-width:1040px;margin:0 auto;padding:0 24px}
+  .video-frame{width:100%;display:block;border-radius:16px;border:1px solid var(--line);background:#000;aspect-ratio:16/9}
 
   /* Topo */
   nav{display:flex;align-items:center;justify-content:space-between;padding:22px 0}
@@ -161,6 +162,17 @@ document.documentElement.setAttribute("data-theme",t==="light"?"light":"dark");}
     <p class="meta">Manifest V3 · No external dependencies · Original code</p>
   </header>
 </div>
+
+<section id="video">
+  <div class="wrap">
+    <div class="head">
+      <div>
+        <h2>See it in 25 seconds</h2>
+      </div>
+    </div>
+    <video class="video-frame" controls preload="none" playsinline poster="video/mangaba-chrome-commercial-capa.jpg" src="video/mangaba-chrome-commercial.mp4"></video>
+  </div>
+</section>
 
 <section>
   <div class="wrap">
