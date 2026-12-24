@@ -16,11 +16,10 @@
     "test:canvas": "bash build.sh dev && node tests/canvas-avancado.mjs"
   },
   "devDependencies": {
-    "terser": "^5.24.0",
-    "clean-css": "^5.3.2",
-    "html-minifier": "^4.0.0",
     "eslint": "^8.50.0",
-    "nodemon": "^3.0.1"
+    "html-minifier": "^4.0.0",
+    "nodemon": "^3.0.1",
+    "terser": "^5.24.0"
   },
   "keywords": [
     "chrome-extension",
