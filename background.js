@@ -131,6 +131,112 @@ function exec(tabId, func, args = []) {
 // ---- funções injetadas na página ----
 // Os elementos ficam em window.__mgbEls (referências vivas): funciona com
 // Shadow DOM e iframes same-origin, onde seletores por atributo falhariam.
+// ---- Print para o agente (olhar) ----
+// O print sai em JPEG de até 1280 px de largura, com o número do snapshot desenhado em cada
+// elemento visível (o modelo responde "clicar 14" em vez de adivinhar posição) e com os
+// campos que contêm "meus dados" cobertos: o valor real nunca chega ao modelo, nem em imagem.
+const PRINT_LARGURA_MAX = 1280;
+const caixasDaTelaFn = (ocultar) => {
+  const vw = innerWidth, vh = innerHeight;
+  const visivel = (r) => r.width >= 4 && r.height >= 4 && r.bottom > 0 && r.right > 0 && r.top < vh && r.left < vw;
+  const caixa = (r) => ({ x: Math.max(0, r.left), y: Math.max(0, r.top), w: Math.min(r.right, vw) - Math.max(0, r.left), h: Math.min(r.bottom, vh) - Math.max(0, r.top) });
+  const els = window.__mgbEls;
+  const marcas = [];
+  // só numera o que está à vista: elemento coberto (dica, modal por cima) confunde o modelo
+  const descoberto = (el, c) => {
+    for (const [px, py] of [[c.x + c.w / 2, c.y + c.h / 2], [c.x + 3, c.y + 3], [c.x + c.w - 3, c.y + c.h - 3]]) {
+      const topo = document.elementFromPoint(px, py);
+      if (topo && (topo === el || el.contains(topo) || topo.contains(el))) return true;
+    }
+    return false;
+  };
+  (els || []).forEach((el, i) => {
+    if (!el || !el.isConnected) return;
+    const r = el.getBoundingClientRect();
+    if (!visivel(r)) return;
+    const c = caixa(r);
+    if (!descoberto(el, c)) return;
+    const nome = (el.getAttribute("aria-label") || el.innerText || el.value || el.getAttribute("title") || el.getAttribute("placeholder") || el.tagName.toLowerCase())
+      .replace(/\s+/g, " ").trim().slice(0, 30);
+    marcas.push({ i, ...c, nome });
+  });
+  const cobrir = [];
+  const valores = (ocultar || []).filter((v) => typeof v === "string" && v.length >= 3);
+  if (valores.length) {
+    for (const el of document.querySelectorAll("input, textarea, [contenteditable=''], [contenteditable='true']")) {
+      const v = el.value ?? el.innerText ?? "";
+      if (!valores.some((x) => v.includes(x))) continue;
+      const r = el.getBoundingClientRect();
+      if (visivel(r)) cobrir.push(caixa(r));
+    }
+  }
+  return { vw, vh, temEls: Array.isArray(els), marcas: marcas.slice(0, 150), cobrir };
+};
+
+function base64DeBuffer(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+async function capturarTela(tab, { marcas = true, ocultar = [] } = {}) {
+  let info = await exec(tab.id, caixasDaTelaFn, [ocultar]).catch(() => null);
+  if (marcas && info && (!info.temEls || !info.marcas.length)) {
+    // sem snapshot, ou índices velhos (a página trocou de tela): refaz os índices
+    await exec(tab.id, snapshotFn).catch(() => null);
+    await invalidateSnapshot(tab.id);
+    info = await exec(tab.id, caixasDaTelaFn, [ocultar]).catch(() => info);
+  }
+  // captureVisibleTab exige activeTab (que o painel lateral não concede); o depurador, que a
+  // extensão já usa para cliques reais, captura a aba sem isso
+  let bruto = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" }).catch(() => null);
+  if (!bruto) bruto = "data:image/png;base64," + (await cdp(tab.id, "Page.captureScreenshot", { format: "png" })).data;
+  const bmp = await createImageBitmap(await (await fetch(bruto)).blob());
+  const vw = info?.vw || bmp.width, vh = info?.vh || bmp.height;
+  const escala = Math.min(1, PRINT_LARGURA_MAX / vw);   // pixels do print por pixel da página
+  const W = Math.round(vw * escala), H = Math.round(vh * escala);
+  const tela = new OffscreenCanvas(W, H);
+  const g = tela.getContext("2d");
+  g.drawImage(bmp, 0, 0, W, H);
+  g.fillStyle = "#000";
+  for (const c of info?.cobrir || []) g.fillRect(c.x * escala, c.y * escala, c.w * escala, c.h * escala);
+  const lista = marcas ? info?.marcas || [] : [];
+  g.font = "bold 13px sans-serif";
+  g.textBaseline = "top";
+  for (const m of lista) {
+    const x = m.x * escala, y = m.y * escala;
+    g.strokeStyle = "rgba(240,120,30,.9)"; g.lineWidth = 1.5;
+    g.strokeRect(x, y, m.w * escala, m.h * escala);
+    const rot = String(m.i), lw = g.measureText(rot).width + 6;
+    // número dentro do canto da caixa (fora dela, encostaria no elemento vizinho)
+    const ly = m.h * escala >= 18 ? y + 1 : y >= 15 ? y - 15 : y;
+    g.fillStyle = "#D95F0E"; g.fillRect(x + 1, ly, lw, 15);
+    g.fillStyle = "#fff"; g.fillText(rot, x + 4, ly + 1.5);
+  }
+  const blob = await tela.convertToBlob({ type: "image/jpeg", quality: 0.72 });
+  const imagem = "data:image/jpeg;base64," + base64DeBuffer(await blob.arrayBuffer());
+  await chrome.storage.session.set({ ["escalaPrint:" + tab.id]: escala }).catch(() => {});
+  // legenda em texto: o modelo casa o número que vê com o nome do elemento (sem ela, número
+  // colado no texto de botão pequeno é lido errado)
+  const legenda = lista.slice(0, 80).map((m) => `[${m.i}] ${m.nome}`).join(" · ").slice(0, 2500);
+  const texto = `print da tela anexado (${W}x${H} px; 1 px do print = ${(1 / escala).toFixed(2)} px da página)` +
+    (lista.length ? `; ${lista.length} elementos marcados com o número do snapshot: use clicar com esse i. Legenda: ${legenda}` : "") +
+    (info?.cobrir?.length ? `; ${info.cobrir.length} campo(s) com seus dados cobertos de preto` : "") +
+    ". Ponto sem número: clicar_xy/arrastar_xy com as coordenadas do print e no_print=true.";
+  return { texto, imagem, largura: W, altura: H, escala };
+}
+
+// converte coordenadas do último print para pixels da página
+async function deCoordenadaDoPrint(tabId, args, ...campos) {
+  if (!args.no_print) return args;
+  const chave = "escalaPrint:" + tabId;
+  const escala = (await chrome.storage.session.get(chave).catch(() => ({})))[chave] || 1;
+  const novo = { ...args };
+  for (const c of campos) if (novo[c] != null) novo[c] = +novo[c] / escala;
+  return novo;
+}
+
 const snapshotFn = () => {
   const vis = (el) => {
     const r = el.getBoundingClientRect();
@@ -743,7 +849,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type !== "AGENT_TOOL") return;
   (async () => {
     try {
-      const { tool, args = {} } = msg;
+      const { tool } = msg;
+      let { args = {} } = msg;
       let out;
       if (tool === "esperar") {
         const s = Math.min(10, Math.max(1, +args.segundos || 1));
@@ -762,10 +869,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         out = "fui para a aba [" + args.id + "]";
       } else if (tool === "olhar") {
         const tab = await getTab(msg.windowId);
-        // Tenta WebP primeiro (mais compacto que JPEG), fallback para JPEG
-        let dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "webp", quality: 75 }).catch(() => null);
-        if (!dataUrl) dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 70 });
-        out = { dataUrl };
+        out = await capturarTela(tab, { marcas: args.marcas !== false, ocultar: Array.isArray(args.ocultar) ? args.ocultar : [] });
       } else if (tool === "agora") {
         out = "Current date and time: " + new Date().toLocaleString("en-US", { dateStyle: "full", timeStyle: "short" });
       } else if (tool === "fechar_aba") {
@@ -1001,6 +1105,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           await sleep(400);
         }
         else if (tool === "clicar_xy") {
+          args = await deCoordenadaDoPrint(tab.id, args, "x", "y");
           const x = Math.round(+args.x), y = Math.round(+args.y);
           if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error("informe x e y (pixels da janela)");
           await mostrarSeta(tab.id, x, y, "clicando", msg.agente);
@@ -1010,6 +1115,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         }
         else if (tool === "arrastar_xy") {
           // arrasto livre entre dois pontos da janela (canvas, desenho): sem índice
+          args = await deCoordenadaDoPrint(tab.id, args, "x1", "y1", "x2", "y2");
           const x1 = Math.round(+args.x1), y1 = Math.round(+args.y1), x2 = Math.round(+args.x2), y2 = Math.round(+args.y2);
           if (![x1, y1, x2, y2].every(Number.isFinite)) throw new Error("informe x1, y1, x2, y2 (pixels da janela)");
           await mostrarSeta(tab.id, x1, y1, "arrastando", msg.agente);

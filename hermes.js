@@ -117,6 +117,12 @@ async function executarAcaoHermes(acao) {
     return esconderValores(r.ok ? `Texto da página para extrair "${args.o_que || ""}":\n${r.out}` : "erro: " + (r.error || "falhou"), meusDados());
   }
   const dados = meusDados();
+  if (acao.tool === "olhar") {
+    // print vai como imagem à parte (não cabe no texto); campos com "meus dados" saem cobertos
+    const r = await tool("olhar", { ...args, ocultar: Object.values(dados) }, acao.agente);
+    if (!r.ok) return "erro: " + (r.error || "falhou ao capturar a tela");
+    return { texto: esconderValores(r.out.texto, dados), imagem: r.out.imagem };
+  }
   const comValores = Object.fromEntries(Object.entries(args).map(([k, v]) => [k, typeof v === "string" ? trocarMarcadores(v, dados) : v]));
   const r = await tool(acao.tool, comValores, acao.agente);
   // saída que não é texto (ex.: lista de elementos do snapshot) vai como JSON, não "[object Object]"
@@ -168,7 +174,9 @@ function devolverAcao(acao, cabecalhos) {
     .then((saida) => fetch(hermesBase() + "/navegador/resultado", {
       method: "POST",
       headers: cabecalhos,
-      body: JSON.stringify({ id: acao.id, saida: String(saida).slice(0, 60000) }),
+      body: JSON.stringify(saida && typeof saida === "object"
+        ? { id: acao.id, saida: String(saida.texto).slice(0, 60000), imagem: saida.imagem }
+        : { id: acao.id, saida: String(saida).slice(0, 60000) }),
     }))
     .catch(() => { /* a ponte já devolveu timeout para esta ação */ });
 }
